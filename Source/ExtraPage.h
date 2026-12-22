@@ -70,7 +70,7 @@ protected:
     std::vector<std::unique_ptr<APVTS::ComboBoxAttachment>> comboAtt;
 };
 
-// Seite REGLER: alle zusaetzlichen Synth-Regler.
+// Seite MORE: alle zusaetzlichen Synth-Regler.
 class ExtraPage : public PanelPage
 {
 public:
@@ -105,14 +105,14 @@ public:
         auto rowD = area;
 
         auto b1 = rowB.removeFromLeft (W * 68 / 100); rowB.removeFromLeft (gap);
-        section (b1, "OSZILLATOR MOD", violet, { "oscFm", "oscRing", "pulseW", "pitchEnv", "pitchTime" });
+        section (b1, "OSCILLATOR MOD", violet, { "oscFm", "oscRing", "pulseW", "pitchEnv", "pitchTime" });
         section (rowB, "LFO +", cyan, { "lfoPwm", "lfoAmp", "lfoFade" });
         combos["lfoWave"]->setBounds (rowB.getRight() - 108, rowB.getY() + 4, 98, 20);
         combos["lfoSync"]->setBounds (rowB.getRight() - 204, rowB.getY() + 4, 90, 20);
 
         auto c1 = rowC.removeFromLeft (W * 58 / 100); rowC.removeFromLeft (gap);
         section (c1, "EQUALIZER", magenta, { "eqLow", "eqMid", "eqHigh" });
-        section (rowC, "SPIEL", cyan, { "wheelVib", "tempo" });
+        section (rowC, "PERFORMANCE", cyan, { "wheelVib", "tempo" });
 
         section (rowD, "FX +", violet, { "crush", "phsMix", "phsRate", "choRate", "choDepth", "dlyTone", "revDamp", "comp", "stWidth" });
     }
@@ -155,7 +155,7 @@ public:
 
         auto a = r1.removeFromLeft (W * 57 / 100); r1.removeFromLeft (gap);
         section (a, "MACROS", magenta, { "mac1", "mac2", "mac3", "mac4" });
-        section (r1, "ANSCHLAG + DRIFT", cyan, { "velAmp", "velCut", "drift" });
+        section (r1, "VELOCITY + DRIFT", cyan, { "velAmp", "velCut", "drift" });
 
         auto b = r2.removeFromLeft (W * 38 / 100); r2.removeFromLeft (gap);
         section (b, "LFO 2", violet, { "lfo2Rate" });
@@ -249,8 +249,8 @@ public:
         for (int i = 0; i < drum::numPads; ++i)                 // tiefste Taste unten links
             pads[(size_t) i]->setBounds (grid.getX() + (i % 8) * cw, grid.getY() + (2 - i / 8) * ch, cw, ch);
         auto a = low.removeFromLeft (low.getWidth() * 55 / 100); low.removeFromLeft (gap);
-        section (a, "KLANG", cyan, { "drumTune", "drumDecay", "drumPunch", "drumTone", "drumCrunch" });
-        section (low, "PEGEL", magenta, { "drumLv0", "drumLv1", "drumLv2", "drumLv3" });
+        section (a, "SOUND", cyan, { "drumTune", "drumDecay", "drumPunch", "drumTone", "drumCrunch" });
+        section (low, "LEVELS", magenta, { "drumLv0", "drumLv1", "drumLv2", "drumLv3" });
     }
 
 private:

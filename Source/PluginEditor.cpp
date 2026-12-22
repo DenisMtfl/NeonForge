@@ -352,12 +352,12 @@ NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
     presetButton.onClick = [this, br] { const bool open = activePage != 3; if (open) br->refresh(); else br->clearSearch(); showPage (open ? 3 : proc.drumsOn() ? 4 : 0); if (open && isShowing()) br->focusSearch(); };
     prevButton.onClick = [br] { br->step (-1); };
     nextButton.onClick = [br] { br->step (1); };
-    undoButton.setButtonText (juce::String::fromUTF8 ("ZUR\xc3\x9c" "CK"));
+    undoButton.setButtonText ("UNDO");
     undoButton.onClick = [this] { proc.undo(); };
     diceButton.onClick = [this] { proc.randomise(); };
-    presetButton.setTooltip ("Presets suchen, laden und speichern");
-    undoButton.setTooltip (juce::String::fromUTF8 ("Letzten Schritt r\xc3\xbc" "ckg\xc3\xa4ngig machen"));
-    diceButton.setTooltip ("Aktuellen Klang zufaellig abwandeln");
+    presetButton.setTooltip ("Search, load and save presets");
+    undoButton.setTooltip ("Undo the last step");
+    diceButton.setTooltip ("Randomize the current sound");
     tips = std::make_unique<juce::TooltipWindow> (this, 600);
 
     // --- oscillators
@@ -468,7 +468,7 @@ NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
     for (auto& pg : pages) addChildComponent (*pg);
     for (int i = 0; i < 3; ++i)
     {
-        pageButtons[i].setButtonText (i == 0 ? "REGLER +" : i == 1 ? "MATRIX" : "DRUMS");
+        pageButtons[i].setButtonText (i == 0 ? "MORE +" : i == 1 ? "MATRIX" : "DRUMS");
         pageButtons[i].setClickingTogglesState (false);
         pageButtons[i].setColour (juce::ToggleButton::tickColourId, i == 2 ? magenta : violet);
         pageButtons[i].onClick = [this, i, br] { br->clearSearch(); showPage (activePage == buttonPage[i] ? 0 : buttonPage[i]); };
@@ -589,7 +589,7 @@ void NeonForgeEditor::timerCallback()
     if (keyboard)
     {
         const auto devs = proc.getConnectedMidiDevices();
-        midiStatus.setText (devs.isEmpty() ? "MIDI: kein Geraet gefunden - PC-Tasten A..K spielen"
+        midiStatus.setText (devs.isEmpty() ? "MIDI: no device found - play the computer keys A..K"
                                            : "MIDI: " + devs, juce::dontSendNotification);
         midiStatus.setColour (juce::Label::textColourId, devs.isEmpty() ? textDim : cyan);
     }

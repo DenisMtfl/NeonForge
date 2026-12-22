@@ -1,6 +1,12 @@
 # NeonForge
 
-A supersaw synthesizer and drum machine as a VST3 plug-in, Audio Unit and standalone app, built with [JUCE](https://juce.com). Every sound is calculated in real time, with no samples or recordings.
+NeonForge is a supersaw synthesizer and drum machine for Windows and macOS. It runs as a VST3 plug-in, as an Audio Unit on macOS, or as a standalone app without a DAW.
+
+It is made for electronic music: wide trance and festival leads, techno and house basses, plucks, pads, arps, synthesized pianos and complete drum kits. Two oscillators with up to 9 unison voices each feed a ladder filter, an effects rack and a modulation matrix that can move almost every part of the sound. The arpeggiator, trance gate, LFOs and delay can follow the tempo of your song.
+
+There are no samples or recordings. Every sound, including the piano and the drums, is calculated in real time. You can start from one of the 289 presets, let VARIATION suggest a new sound, or build your own from scratch and save it in the preset browser.
+
+NeonForge was developed for the most part by Claude, mainly Claude Opus, Anthropic's AI model. It is written in C++ with [JUCE](https://juce.com).
 
 ![NeonForge main page](docs/screenshots/main.jpg)
 
@@ -32,7 +38,7 @@ A supersaw synthesizer and drum machine as a VST3 plug-in, Audio Unit and standa
 - 289 factory presets, including Techno, House, Melodic House, Tech House, Soft House, Glitch Hop, Future Bass, Lo-Fi, Piano and Drums
 - Browser with search, categories, favorites and your own presets
 - Optional preview that plays a few notes when you select a preset
-- VARIATION randomizes the current sound, and ZURÜCK undoes your last steps
+- VARIATION randomizes the current sound, and UNDO reverts your last steps
 
 ## Screenshots
 
@@ -51,23 +57,9 @@ The pads start at C2. You can also pick a single drum sound and play it at diffe
 ![Modulation matrix](docs/screenshots/matrix.jpg)
 
 ### More controls
+MORE + opens oscillator modulation, the equalizer and additional effect settings.
 
 ![More controls](docs/screenshots/more-controls.jpg)
-
-### German labels
-Some labels in the interface are in German:
-
-| Label | Meaning |
-| --- | --- |
-| ZURÜCK | Undo |
-| REGLER + | More controls |
-| ANSCHLAG | Velocity |
-| SPIEL | Performance |
-| KLANG / PEGEL | Sound / Levels |
-| Ganzes Kit | Whole kit |
-| HÖRPROBE | Preset preview |
-| SPEICHERN | Save |
-| Alle / Favoriten / Eigene | All / Favorites / Your own |
 
 ## Download
 

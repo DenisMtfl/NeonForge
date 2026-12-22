@@ -15,10 +15,10 @@ enum Group { gKick, gSnare, gHat, gPerc };
 
 inline juce::StringArray padNames()
 {
-    return { "Kick", "Rim", "Snare", "Clap", "Snare 2", "Tom 1", "Hat zu", "Tom 2", "Hat Pedal", "Tom 3", "Hat offen", "Tom 4",
-             "Kick 2", "Crash", "Tom 5", "Ride", "Zap", "Ride Bell", "Tamburin", "Shaker", "Cowbell", "Noise Hit", "Conga hoch", "Conga tief" };
+    return { "Kick", "Rim", "Snare", "Clap", "Snare 2", "Tom 1", "Hat Closed", "Tom 2", "Hat Pedal", "Tom 3", "Hat Open", "Tom 4",
+             "Kick 2", "Crash", "Tom 5", "Ride", "Zap", "Ride Bell", "Tambourine", "Shaker", "Cowbell", "Noise Hit", "Conga High", "Conga Low" };
 }
-inline juce::StringArray kitNames() { return { "Drums aus", "909 Club", "808 Deep", "Warehouse Techno", "House Groove", "Industrial", "Minimal", "Rave 91", "Lo-Fi House" }; }
+inline juce::StringArray kitNames() { return { "Drums Off", "909 Club", "808 Deep", "Warehouse Techno", "House Groove", "Industrial", "Minimal", "Rave 91", "Lo-Fi House" }; }
 inline Group groupOf (int pad)
 {
     static constexpr Group g[numPads] { gKick, gPerc, gSnare, gSnare, gSnare, gPerc, gHat, gPerc, gHat, gPerc, gHat, gPerc, gKick, gHat, gPerc, gHat, gPerc, gHat, gPerc, gPerc, gPerc, gPerc, gPerc, gPerc };

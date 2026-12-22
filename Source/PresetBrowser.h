@@ -12,7 +12,7 @@ public:
     explicit PresetBrowser (NeonForgeProcessor& p) : proc (p)
     {
         using namespace NeonColours;
-        search.setTextToShowWhenEmpty ("Suchen: Klang oder Stil ...", textDim);
+        search.setTextToShowWhenEmpty ("Search: sound or style ...", textDim);
         search.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0a0b14).withAlpha (0.55f));
         search.setColour (juce::TextEditor::outlineColourId, juce::Colours::white.withAlpha (0.16f));
         search.setColour (juce::TextEditor::focusedOutlineColourId, cyan);
@@ -39,7 +39,7 @@ public:
 
         previewButton.setColour (juce::ToggleButton::tickColourId, cyan);
         previewButton.setToggleState (proc.previewOn, juce::dontSendNotification);
-        previewButton.setTooltip (juce::String::fromUTF8 ("Beim Ausw\xc3\xa4hlen kurz ein paar T\xc3\xb6ne spielen"));
+        previewButton.setTooltip ("Play a few notes when selecting a preset");
         previewButton.onClick = [this] { proc.setPreviewOn (previewButton.getToggleState()); };
         addAndMakeVisible (previewButton);
         cats.setModel (this); cats.setRowHeight (20);
@@ -59,8 +59,8 @@ public:
     {
         all.clear();
         const auto& ps = getFactoryPresets();
-        categories = { juce::String ("Alle"), juce::String ("Favoriten"), juce::String ("Eigene") };
-        for (const auto& f : proc.userPresets()) all.push_back ({ f.getFileNameWithoutExtension(), "Eigene", -1, f });
+        categories = { juce::String ("All"), juce::String ("Favorites"), juce::String ("My Presets") };
+        for (const auto& f : proc.userPresets()) all.push_back ({ f.getFileNameWithoutExtension(), "My Presets", -1, f });
         for (int i = 0; i < (int) ps.size(); ++i)
         {
             all.push_back ({ juce::String::fromUTF8 (ps[(size_t) i].name), ps[(size_t) i].category, i, {} });
@@ -106,7 +106,7 @@ public:
         });
         g.setColour (textDim); g.setFont (juce::FontOptions (12.0f));
         g.drawText (juce::String ((int) shown.size()) + " Presets", getWidth() - 200, getHeight() - 26, 184, 18, juce::Justification::centredRight);
-        g.drawText (juce::String::fromUTF8 ("Stern = Favorit, Rechtsklick auf ein eigenes Preset = in den Papierkorb"), 176, getHeight() - 26, 560, 18, juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 ("Star = favorite, right-click one of your presets = move to trash"), 176, getHeight() - 26, 560, 18, juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -159,7 +159,7 @@ private:
                     g.setColour (fav ? magenta : textDim); if (fav) g.fillPath (star); else g.strokePath (star, juce::PathStrokeType (1.0f));
                 }
             }
-            if (owner->shown.empty()) { g.setColour (textDim); g.setFont (juce::FontOptions (14.0f)); g.drawText ("Nichts gefunden", getLocalBounds().removeFromTop (60), juce::Justification::centred); }
+            if (owner->shown.empty()) { g.setColour (textDim); g.setFont (juce::FontOptions (14.0f)); g.drawText ("Nothing found", getLocalBounds().removeFromTop (60), juce::Justification::centred); }
         }
         void mouseMove (const juce::MouseEvent& e) override { const int h = at (e.getPosition()); if (h != hover) { hover = h; repaint(); } }
         void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
@@ -192,7 +192,7 @@ private:
     }
     void askRemove (const Entry& e)
     {
-        juce::PopupMenu m; m.addItem (1, "\"" + e.name + "\" in den Papierkorb legen");
+        juce::PopupMenu m; m.addItem (1, "Move \"" + e.name + "\" to the trash");
         m.showMenuAsync ({}, [safe = juce::Component::SafePointer<PresetBrowser> (this), e] (int r) { if (safe != nullptr && r == 1) { e.file.moveToTrash(); safe->refresh(); } });
     }
     void save()
@@ -201,8 +201,8 @@ private:
         if (n.isEmpty()) { name.grabKeyboardFocus(); return; }
         // vorhandene eigene Presets nie stillschweigend ueberschreiben
         auto unique = n; for (int i = 2; proc.userPresetFile (unique).existsAsFile(); ++i) unique = n + " " + juce::String (i);
-        if (! proc.saveUserPreset (unique)) { name.setText ("Speichern fehlgeschlagen", false); return; }
-        name.clear(); search.clear(); category = "Eigene"; refresh();
+        if (! proc.saveUserPreset (unique)) { name.setText ("Could not save", false); return; }
+        name.clear(); search.clear(); category = "My Presets"; refresh();
     }
     void rebuild()
     {
@@ -211,7 +211,7 @@ private:
         for (int i = 0; i < (int) all.size(); ++i)
         {
             const auto& e = all[(size_t) i];
-            if (category == "Favoriten" ? ! favourites.contains (key (e)) : category != "Alle" && e.category != category) continue;
+            if (category == "Favorites" ? ! favourites.contains (key (e)) : category != "All" && e.category != category) continue;
             const auto hay = (e.name + " " + e.category).toLowerCase();
             bool hit = true; for (auto& w : words) hit = hit && hay.contains (w);
             if (hit) shown.push_back (i);
@@ -241,10 +241,10 @@ private:
     std::vector<Entry> all;
     std::vector<int> shown;
     juce::StringArray categories, favourites;
-    juce::String category { "Alle" };
+    juce::String category { "All" };
     juce::TextEditor search, name;
-    juce::TextButton saveButton { "SPEICHERN" }, closeButton { "X" };
-    juce::ToggleButton previewButton { juce::String::fromUTF8 ("H\xc3\x96RPROBE") };
+    juce::TextButton saveButton { "SAVE" }, closeButton { "X" };
+    juce::ToggleButton previewButton { "PREVIEW" };
     juce::ListBox cats;
     Grid grid;
     juce::Viewport view;

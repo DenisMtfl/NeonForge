@@ -74,7 +74,7 @@ inline void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& 
 
     // ---- Drums
     Ch ("drumKit", "Drum Kit", drum::kitNames());
-    StringArray solo { "Ganzes Kit" }; solo.addArray (drum::padNames());
+    StringArray solo { "Full Kit" }; solo.addArray (drum::padNames());
     Ch ("drumSolo", "Drum Sound", solo);
     F ("drumTune",   "Drum Tune",   { -12.0f, 12.0f }, 0.0f);
     F ("drumDecay",  "Drum Decay",  unit, 0.5f);

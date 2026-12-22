@@ -305,7 +305,7 @@ int main (int argc, char** argv)
     };
     shot ("Seite1.png");
     auto press = [&] (const char* t) { for (auto* c : ed->getChildren()) if (auto* b = dynamic_cast<juce::ToggleButton*> (c)) if (b->getButtonText() == t) b->onClick(); };
-    press ("REGLER +"); shot ("Seite2.png");
+    press ("MORE +"); shot ("Seite2.png");
     press ("MATRIX");   shot ("Seite3.png");
     press ("MATRIX");
     // Browser, eigene Presets, Rueckgaengig, Variation (in einem eigenen Ordner)
