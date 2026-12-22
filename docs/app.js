@@ -9,7 +9,7 @@ function fail(err) {
   console.error(err);
   startButton.classList.remove('gone');
   startButton.disabled = true;
-  statusText.textContent = 'NeonForge konnte nicht starten: ' + (err && err.message || err);
+  statusText.textContent = 'NeonForge could not start: ' + (err && err.message || err);
 }
 const send = (message, transfer) => { if (node) node.port.postMessage(message, transfer || []); };
 
@@ -169,11 +169,11 @@ async function save() { if (saving) return; saving = true; await sync(false); sa
 async function startAudio() {
   audio = new AudioContext({ latencyHint: 'interactive' });
   const resumed = audio.resume();
-  if (!audio.audioWorklet) throw new Error('Dieser Browser oder diese Adresse erlaubt kein AudioWorklet (https oder localhost noetig).');
+  if (!audio.audioWorklet) throw new Error('This browser or address does not support AudioWorklet (https or localhost is required).');
   await audio.audioWorklet.addModule('neonforge-worklet.js');
   node = new AudioWorkletNode(audio, 'neonforge', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm: wasmBytes } });
   await new Promise((done, bad) => {
-    node.onprocessorerror = () => { const e = new Error('Die Klangerzeugung ist abgestuerzt. Bitte die Seite neu laden.'); bad(e); fail(e); };
+    node.onprocessorerror = () => { const e = new Error('The sound engine has crashed. Please reload the page.'); bad(e); fail(e); };
     node.port.onmessage = ({ data }) => {
       if (data.type === 'meters') { nf.HEAPF32.set(data.values, nf._nf_meters() / 4); nf._nf_ui_meters_arrived(); }
       else if (data.type === 'ready') done();
@@ -204,11 +204,11 @@ let wasmBytes;
   const frame = () => { nf._nf_ui_frame(); requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
   setInterval(save, 3000);
-  statusText.textContent = 'Klicken oder Taste drücken, um zu spielen';
+  statusText.textContent = 'Click or press a key to play';
   startButton.disabled = false;
   startButton.focus();
   startButton.onclick = async () => {
-    startButton.disabled = true; statusText.textContent = 'Klang wird gestartet …';
+    startButton.disabled = true; statusText.textContent = 'Starting sound …';
     try { await startAudio(); } catch (err) { return fail(err); }
     running = true; startButton.classList.add('gone'); startButton.blur();
     connectMidi();
