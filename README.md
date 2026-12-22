@@ -8,6 +8,8 @@ There are no samples or recordings. Every sound, including the piano and the dru
 
 NeonForge was developed for the most part by Claude, mainly Claude Opus, Anthropic's AI model. It is written in C++ with [JUCE](https://juce.com).
 
+**[Play NeonForge in your browser](https://denismtfl.github.io/NeonForge/)**: the complete synthesizer with all presets, compiled to WebAssembly. Nothing to install.
+
 ![NeonForge main page](docs/screenshots/main.jpg)
 
 ## Features
