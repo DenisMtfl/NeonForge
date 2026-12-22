@@ -7,22 +7,12 @@
 class PresetBrowser : public juce::Component, private juce::ListBoxModel
 {
 public:
-    // Suchwoerter: Kuenstler, in deren Stilrichtung eine Kategorie liegt (die Klaenge sind eigene, keine Kopien)
-    static juce::String inspiredBy (const juce::String& name, const juce::String& cat)
-    {
-        static const std::pair<const char*, const char*> list[] {
-            { "Glitch Hop", "TheFatRat The Fat Rat" }, { "Soft House", "Hallman Hallmann Jim Yosef Josef" }, { "Future Bass", "Swif7 Jim Yosef Josef" },
-            { "Melodic House", "Alex Breitling Lunaar" }, { "Tech House", "AKA AKA" }, { "Lo-Fi", "nothanks" }, { "Lofi Kit", "nothanks" } };
-        for (auto& [style, artists] : list) if (cat == style || (cat == "Drums" && name.contains (style))) return artists;
-        return {};
-    }
-
     struct Entry { juce::String name, category; int factory = -1; juce::File file; };
 
     explicit PresetBrowser (NeonForgeProcessor& p) : proc (p)
     {
         using namespace NeonColours;
-        search.setTextToShowWhenEmpty ("Suchen: Klang, Stil oder Artist ...", textDim);
+        search.setTextToShowWhenEmpty ("Suchen: Klang oder Stil ...", textDim);
         search.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0a0b14).withAlpha (0.55f));
         search.setColour (juce::TextEditor::outlineColourId, juce::Colours::white.withAlpha (0.16f));
         search.setColour (juce::TextEditor::focusedOutlineColourId, cyan);
@@ -222,7 +212,7 @@ private:
         {
             const auto& e = all[(size_t) i];
             if (category == "Favoriten" ? ! favourites.contains (key (e)) : category != "Alle" && e.category != category) continue;
-            const auto hay = (e.name + " " + e.category + " " + inspiredBy (e.name, e.category)).toLowerCase();
+            const auto hay = (e.name + " " + e.category).toLowerCase();
             bool hit = true; for (auto& w : words) hit = hit && hay.contains (w);
             if (hit) shown.push_back (i);
         }

@@ -411,14 +411,6 @@ int main (int argc, char** argv)
         printf ("Klavier leise -> laut: %.1f dB, Helligkeit x%.2f\n", 20 * std::log10 (energy (hard) / energy (soft)), bright (hard) / bright (soft));
         check (energy (hard) > 2 * energy (soft) && bright (hard) > 1.3 * bright (soft), "Klavier Dynamik");
     }
-    {   // Suche nach Kuenstlern findet die passenden Stilrichtungen
-        using B = PresetBrowser; const std::pair<const char*, const char*> want[] { { "thefatrat", "Glitch Hop" }, { "hallman", "Soft House" }, { "swif7", "Future Bass" }, { "breitling", "Melodic House" }, { "aka aka", "Tech House" }, { "nothanks", "Lo-Fi" } };
-        for (auto& [artist, cat] : want)
-        {
-            int hits = 0, wrong = 0; for (auto& pr : getFactoryPresets()) if (B::inspiredBy (pr.name, pr.category).toLowerCase().contains (artist)) { ++hits; if (juce::String (pr.category) != cat && juce::String (pr.category) != "Drums") ++wrong; }
-            check (hits >= 10 && wrong == 0, juce::String ("Suche ") + artist); if (part == 0) printf ("Suche %s: %d Treffer\n", artist, hits);
-        }
-    }
     {   // Drum-Seite: ein Drum-Preset zeigt die Pads, ein anderes wieder die Hauptseite; Suche im Browser haengt den Pfeilen nicht nach
         press ("DRUMS"); press ("DRUMS"); p.setCurrentProgram (156); juce::MessageManager::getInstance()->runDispatchLoopUntil (250);
         juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; for (int n : { 36, 39, 46, 50 }) m.addEvent (juce::MidiMessage::noteOn (1, n, .9f), 0); p.processBlock (b, m);
