@@ -1,55 +1,118 @@
-# NeonForge – Supersaw Workstation Synth (VST3)
+# NeonForge
+
+A supersaw synthesizer and drum machine as a VST3 plug-in, Audio Unit and standalone app, built with [JUCE](https://juce.com). Every sound is calculated in real time, with no samples or recordings.
+
+![NeonForge main page](docs/screenshots/main.jpg)
 
 ## Features
-- 2 Oszillatoren (Saw/Square/Triangle/Sine 12 Wavetables mit WAVE-Regler und ein synthetisches Klavier) mit bis zu 9 Unison-Stimmen, Detune & Stereo-Breite
-- Sub-Oszillator, Noise, Glide
-- Ladder-Filter (LP/HP/BP, 12/24 dB) mit Drive, Hüllkurve, Keytracking, LFO
-- Arpeggiator (Up/Down/Up-Down/Random, 1–4 Oktaven, tempo-synchron)
-- Trance Gate mit 16 klickbaren Steps (tempo-synchron)
-- Spielweisen Poly, Mono und Legato (mit Glide)
-- FM, Ringmodulation, Pulsbreite, Tonhöhen-Hüllkurve, LFO mit 5 Wellenformen
-- FX: Distortion, Chorus, Phaser, Bitcrusher, EQ, Kompressor, Ping-Pong-Delay (synchron), Reverb
-- Seite MATRIX: 8 freie Modulationswege (12 Quellen, 19 Ziele), 4 Macros, zweiter LFO, Mod-Hüllkurve,
-  Anschlag auf Lautstärke und Filter, analoge Drift; beide LFOs frei oder im Songtempo
-- Spielt ausdrucksvoll: Anschlagstärke, Mod-Rad und Aftertouch (auch polyphon) formen den Klang
-- Hörprobe: Beim Auswählen eines Presets spielt NeonForge ein paar Töne (im Browser abschaltbar)
-- Preset-Browser mit Suche, Kategorien, Favoriten und eigenen Presets (Klick auf den Preset-Namen), dazu
-  VARIATION (Klang zufällig abwandeln) und ZURÜCK (Schritte rückgängig machen)
-- Stimmen in doppelter, Verzerrung in vierfacher Abtastrate; Plattenhall, Konzertsaal, Limiter am Ausgang
-- Seite DRUMS: synthetische Drum-Maschine mit 8 Kits und 24 Klängen ab C2 (Kick, Snare, Clap, Hats, Toms, Percussion),
-  klickbare Pads, TUNE, DECAY, PUNCH, TONE, CRUNCH und Pegel je Gruppe. Neben dem Kit lässt sich ein einzelner Klang
-  wählen, den dann alle Tasten in ihrer Tonhöhe spielen. Solange ein Kit gewählt ist, schweigt der Synth
-- 289 Werks-Presets (dabei Techno, House, Melodic House, Tech House, Soft House, Glitch Hop, Future Bass, Lo-Fi, Piano und Drums), alles berechnet, keine Aufnahmen
-- 24-stimmig polyphon, Oszilloskop und Pegelanzeige
 
-Die frühere Fassung mit Orchester, General MIDI und Instrumenten liegt im Ordner
-`NeonForge-Sicherung-mit-Orchester-2026-12-21`. Der Ordner `web` gehört zu dieser früheren Fassung
-und lässt sich mit dem jetzigen Quelltext nicht mehr neu bauen.
+**Sound sources**
+- Two oscillators with saw, square, triangle and sine waves, 12 wavetables and a synthesized piano
+- Up to 9 unison voices per oscillator, with detune and stereo width
+- Sub oscillator, noise, FM, ring modulation, pulse width and pitch envelope
+- 24-voice polyphony, with Poly, Mono and Legato modes and glide
+- Voices run at 2x oversampling, distortion at 4x
 
-## Für Windows bauen (FL Studio)
-1. Installiere Visual Studio 2022 (Workload „Desktopentwicklung mit C++“), CMake und Git.
-2. Öffne im Projektordner eine Eingabeaufforderung:
-   ```
-   git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
-   cmake -B build
-   cmake --build build --config Release --target NeonForge_VST3 NeonForge_Standalone
-   ```
-3. Kopiere `build\NeonForge_artefacts\Release\VST3\NeonForge.vst3` nach
-   `C:\Program Files\Common Files\VST3\`
-4. In FL Studio: Options → Manage plugins → Find plugins → NeonForge erscheint unter „Generators“.
+**Filter and modulation**
+- Ladder filter (low-pass, high-pass, band-pass, 12 or 24 dB) with drive, envelope and key tracking
+- Modulation matrix with 8 slots, 12 sources and 19 targets
+- Two LFOs, free-running or synced to the song tempo, plus a modulation envelope and 4 macros
+- Responds to velocity, mod wheel and aftertouch, including polyphonic aftertouch
+- Adjustable analog drift
 
-Ohne eigene Tools: Lade das Projekt in ein GitHub-Repository hoch. Der Workflow in
-`.github/workflows/build.yml` baut die Windows- und Mac-Version automatisch. Die fertige
-`.vst3` findest du danach unter „Actions“ → Artifacts.
+**Rhythm**
+- Tempo-synced arpeggiator with 9 modes, a step pattern, swing, latch and chords
+- Trance gate with 16 clickable steps
+- Drum machine with 8 kits and 24 synthesized sounds
 
-## Standalone-App (ohne DAW)
-- Windows: `NeonForge.exe` starten. Mac: `NeonForge.app` öffnen (beim ersten Mal Rechtsklick → Öffnen, weil die App nicht signiert ist).
-- **MIDI:** Angeschlossene MIDI-Keyboards und -Controller werden automatisch verbunden, auch wenn du sie
-  erst später einsteckst. Oben unter dem Preset-Menü steht, welches Gerät verbunden ist.
-  Bitte MIDI-Geräte NICHT zusätzlich unter „Options → Audio/MIDI Settings“ aktivieren, sonst kommt jede Note doppelt an.
-- Ohne MIDI-Gerät: Klaviatur unten mit der Maus spielen oder die PC-Tasten A W S E D F T G Y H U J K (Z/X = Oktave runter/hoch).
-- Unter „Options → Audio/MIDI Settings“ wählst du die Soundkarte (unter Windows am besten ASIO bzw. die WASAPI-Variante mit kleiner Puffergröße).
+**Effects**
+- Distortion, bitcrusher, chorus, phaser, 3-band EQ, compressor, tempo-synced ping-pong delay, plate and hall reverb, output limiter
 
-## Lizenz-Hinweis
-JUCE ist unter AGPLv3 frei verfügbar. Für einen kommerziellen Closed-Source-Verkauf
-brauchst du eine JUCE-Lizenz.
+**Presets**
+- 289 factory presets, including Techno, House, Melodic House, Tech House, Soft House, Glitch Hop, Future Bass, Lo-Fi, Piano and Drums
+- Browser with search, categories, favorites and your own presets
+- Optional preview that plays a few notes when you select a preset
+- VARIATION randomizes the current sound, and ZURÜCK undoes your last steps
+
+## Screenshots
+
+### Preset browser
+Click the preset name to open it.
+
+![Preset browser](docs/screenshots/browser.jpg)
+
+### Drum machine
+The pads start at C2. You can also pick a single drum sound and play it at different pitches across the keyboard. The synth is silent while a kit is selected.
+
+![Drum machine](docs/screenshots/drums.jpg)
+
+### Modulation matrix
+
+![Modulation matrix](docs/screenshots/matrix.jpg)
+
+### More controls
+
+![More controls](docs/screenshots/more-controls.jpg)
+
+### German labels
+Some labels in the interface are in German:
+
+| Label | Meaning |
+| --- | --- |
+| ZURÜCK | Undo |
+| REGLER + | More controls |
+| ANSCHLAG | Velocity |
+| SPIEL | Performance |
+| KLANG / PEGEL | Sound / Levels |
+| Ganzes Kit | Whole kit |
+| HÖRPROBE | Preset preview |
+| SPEICHERN | Save |
+| Alle / Favoriten / Eigene | All / Favorites / Your own |
+
+## Download
+
+GitHub Actions builds NeonForge for Windows and macOS. Open the [Actions tab](../../actions), choose the latest successful run and download `NeonForge-Windows` or `NeonForge-macOS` under **Artifacts**. The macOS download contains the VST3 plug-in and the standalone app for Apple silicon and Intel. To get the Audio Unit, build it yourself.
+
+These builds are not notarized by Apple. If macOS blocks the app, allow it in **System Settings > Privacy & Security**.
+
+## Build from source
+
+You need Git, CMake 3.22 or newer and a C++17 compiler: Visual Studio 2022 with the "Desktop development with C++" workload on Windows, or Xcode on macOS. Run these commands in the project folder.
+
+### Windows
+
+```
+git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+cmake -B build
+cmake --build build --config Release --target NeonForge_VST3 NeonForge_Standalone
+```
+
+### macOS
+
+```bash
+git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target NeonForge_VST3 NeonForge_AU NeonForge_Standalone
+```
+
+The results are in `build/NeonForge_artefacts/Release`.
+
+### Install the plug-in
+
+| Format | Copy to |
+| --- | --- |
+| VST3 on Windows | `C:\Program Files\Common Files\VST3\` |
+| VST3 on macOS | `~/Library/Audio/Plug-Ins/VST3/` |
+| Audio Unit on macOS | `~/Library/Audio/Plug-Ins/Components/` |
+
+Then rescan plug-ins in your DAW. In FL Studio, choose **Options > Manage plugins > Find plugins**. NeonForge appears under Generators.
+
+## Standalone app
+
+- MIDI keyboards and controllers connect automatically, even if you plug them in later. Don't also enable them under **Options > Audio/MIDI Settings**, or every note plays twice.
+- Without a MIDI device, play the on-screen keyboard with the mouse or use the computer keys `A W S E D F T G Y H U J K`. `Z` and `X` shift the octave.
+- Choose your audio device under **Options > Audio/MIDI Settings**.
+
+## License
+
+JUCE is available under the AGPLv3 or a commercial license. Selling NeonForge as closed-source software requires a commercial JUCE license.
