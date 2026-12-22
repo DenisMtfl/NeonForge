@@ -71,9 +71,20 @@ Some labels in the interface are in German:
 
 ## Download
 
-GitHub Actions builds NeonForge for Windows and macOS. Open the [Actions tab](../../actions), choose the latest successful run and download `NeonForge-Windows` or `NeonForge-macOS` under **Artifacts**. The macOS download contains the VST3 plug-in and the standalone app for Apple silicon and Intel. To get the Audio Unit, build it yourself.
+Get the latest version from the [Releases page](../../releases/latest):
 
-These builds are not notarized by Apple. If macOS blocks the app, allow it in **System Settings > Privacy & Security**.
+- **Windows:** `NeonForge-x.y.z-Windows.zip` with the VST3 plug-in and the standalone app
+- **macOS:** `NeonForge-x.y.z-macOS.zip` with the VST3 plug-in, the Audio Unit and the standalone app, for Apple silicon and Intel
+
+These builds are not notarized by Apple. If macOS blocks them, allow them in **System Settings > Privacy & Security**.
+
+### Publish a new release
+
+1. Raise the version in `CMakeLists.txt`: `project(NeonForge VERSION x.y.z)`.
+2. Commit and push the change.
+3. Open **Actions > Release > Run workflow**, or push a matching tag such as `v1.1.0`.
+
+GitHub then builds both versions and publishes the release.
 
 ## Build from source
 

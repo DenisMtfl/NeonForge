@@ -2,6 +2,7 @@ name: Build NeonForge
 
 on:
   push:
+    branches: ["**"]   # tags are built by release.yml
   workflow_dispatch:
 
 jobs:

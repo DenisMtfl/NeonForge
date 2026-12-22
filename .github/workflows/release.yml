@@ -1,0 +1,127 @@
+name: Release
+
+# Creates a GitHub release with the finished Windows and macOS versions.
+# 1. Set the version in CMakeLists.txt: project(NeonForge VERSION x.y.z)
+# 2. Push a matching tag (git tag vx.y.z && git push origin vx.y.z),
+#    or start this workflow by hand under Actions > Release > Run workflow.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Check version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^project\(NeonForge VERSION ([0-9.]+)\).*/\1/p' CMakeLists.txt)
+          if [ -z "$version" ]; then echo "::error::No version found in CMakeLists.txt"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in CMakeLists.txt"; exit 1
+          fi
+          if gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$version already exists. Raise the version in CMakeLists.txt."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get JUCE
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Configure (runtime linked in, no Visual C++ package needed)
+        run: cmake -B build "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+      - name: Build VST3 + Standalone
+        run: cmake --build build --config Release --target NeonForge_VST3 NeonForge_Standalone --parallel 4
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse build/NeonForge_artefacts/Release/VST3/NeonForge.vst3 dist/
+          Copy-Item build/NeonForge_artefacts/Release/Standalone/NeonForge.exe dist/
+          Compress-Archive -Path dist/* -DestinationPath "NeonForge-$env:VERSION-Windows.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: NeonForge-*-Windows.zip
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get JUCE
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Configure for Apple silicon and Intel
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - name: Build VST3 + Audio Unit + Standalone
+        run: cmake --build build --config Release --target NeonForge_VST3 NeonForge_AU NeonForge_Standalone --parallel 4
+      - name: Sign (ad hoc) and package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          out="NeonForge-$VERSION-macOS"
+          mkdir "$out"
+          for b in VST3/NeonForge.vst3 AU/NeonForge.component Standalone/NeonForge.app; do
+            t="$out/$(basename "$b")"
+            ditto "build/NeonForge_artefacts/Release/$b" "$t"
+            xattr -cr "$t"
+            codesign --force --deep -s - "$t"
+            codesign --verify --deep --strict "$t"
+            lipo "$t/Contents/MacOS/NeonForge" -verify_arch arm64 x86_64
+          done
+          # ditto keeps the bundle structure and permissions intact
+          ditto -c -k --keepParent "$out" "$out.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: NeonForge-*-macOS.zip
+          if-no-files-found: error
+
+  release:
+    needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: files
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## Install
+
+          **Windows:** Copy `NeonForge.vst3` to `C:\Program Files\Common Files\VST3\`. `NeonForge.exe` runs without a DAW.
+
+          **macOS (Apple silicon and Intel):** Copy `NeonForge.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and `NeonForge.component` to `~/Library/Audio/Plug-Ins/Components/`. `NeonForge.app` runs without a DAW.
+
+          The files are not notarized by Apple. If macOS blocks them, allow them in **System Settings > Privacy & Security**.
+          EOF
+          gh release create "v$VERSION" files/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "NeonForge $VERSION" --notes-file notes.md --generate-notes
