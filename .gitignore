@@ -1,0 +1,9 @@
+build/
+JUCE/
+out/
+dist/
+.DS_Store
+
+# Gehoert zur frueheren Fassung mit Orchester, bleibt nur lokal
+web/
+soundfonts/

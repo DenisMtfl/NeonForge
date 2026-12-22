@@ -1,0 +1,173 @@
+#pragma once
+
+#include "SynthVoice.h"
+#include "HallReverb.h"
+#include "FxExtra.h"
+#include "DrumEngine.h"
+#include <array>
+#include <atomic>
+
+class NeonForgeProcessor : public juce::AudioProcessor,
+                           private juce::MidiInputCallback,
+                           private juce::Timer
+{
+public:
+    NeonForgeProcessor();
+    ~NeonForgeProcessor() override;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override                 { return true; }
+
+    const juce::String getName() const override      { return "NeonForge"; }
+    bool acceptsMidi() const override                { return true; }
+    bool producesMidi() const override               { return false; }
+    bool isMidiEffect() const override               { return false; }
+    double getTailLengthSeconds() const override     { return 4.0; }
+
+    int getNumPrograms() override;
+    int getCurrentProgram() override                 { return currentProgram; }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    // --- eigene Presets, Favoriten, Rueckgaengig, Zufallsvariation (nur Nachrichten-Thread)
+    juce::File dataFolder;                              // Tests setzen hier einen eigenen Ordner
+    juce::String userPresetName;                        // leer = Werks-Preset
+    juce::String displayName();
+    juce::File userPresetFile (const juce::String& name) const;
+    juce::Array<juce::File> userPresets() const;
+    bool saveUserPreset (const juce::String& name);
+    void loadUserPreset (const juce::File& file);
+    juce::StringArray loadFavourites() const;
+    void saveFavourites (const juce::StringArray& list) const;
+    void pushUndo();
+    bool canUndo() const { return ! undoStack.empty(); }
+    void undo();
+    void randomise();
+
+    // Hoerprobe: spielt nach der Auswahl eines Presets ein paar Toene, passend zur Klangart
+    void requestPreview();
+    bool previewOn = true;
+    void setPreviewOn (bool on);
+    void loadPreviewSetting();
+
+    juce::AudioProcessorValueTreeState apvts;
+
+    // --- data for the GUI (written on audio thread, read on message thread)
+    static constexpr int scopeSize = 2048;
+    std::array<float, scopeSize> scopeData {};
+    std::atomic<int> scopeWritePos { 0 };
+    std::atomic<int> currentGateStep { -1 };
+    std::atomic<int> currentArpStep { -1 };
+
+    // tests: note-ons after chord + arp, as (sample since prepare, note, velocity 0..127)
+    std::vector<std::array<int, 3>>* noteTap = nullptr;
+    std::atomic<float> outputLevel { 0.0f };
+
+    drum::Engine drums;
+    bool drumsOn() const { return p ("drumKit") > 0.5f; }
+
+    // on-screen keyboard (shown in the standalone app)
+    juce::MidiKeyboardState keyboardState;
+
+    // Standalone: MIDI devices are connected automatically (incl. hot-plug)
+    juce::String getConnectedMidiDevices() const     { return connectedMidiNames; }
+    bool isStandalone() const                        { return wrapperType == wrapperType_Standalone; }
+
+private:
+    juce::ValueTree fullState();
+    void applyState (juce::ValueTree state);
+    std::vector<juce::ValueTree> undoStack;
+    juce::Random random2;
+    std::atomic<int> previewRequest { 0 };              // 0 nichts, -1 abbrechen, sonst Nummer der Tonfolge
+    int previewPhrase = 0;                              // nur Audio-Thread
+    juce::int64 previewPos = 0;
+    juce::uint64 previewSounding = 0;
+    void processPreview (juce::MidiBuffer& midi, int numSamples, bool hostPlaying);
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
+    void timerCallback() override;      // scans for MIDI devices
+    void updateParams (double bpm);
+    std::array<std::array<std::atomic<float>*, 3>, mod::slots> matrixParams {};
+    void processArp (juce::MidiBuffer& midi, int numSamples, double bpm);
+    void processChord (juce::MidiBuffer& midi);
+    void arpAllOff (juce::MidiBuffer& out, int pos);
+    void arpReset();
+    void tapNotes (const juce::MidiBuffer& midi, int numSamples);
+    int tapClock = 0;
+    bool arpSwitch (juce::MidiBuffer& midi, int numSamples, double bpm);
+    void processFx (juce::AudioBuffer<float>& buffer, double bpm, double ppqStart, bool playing);
+    void masterOut (juce::AudioBuffer<float>& buffer);
+    float p (const char* id) const                   { return apvts.getRawParameterValue (id)->load(); }
+
+    juce::MidiMessageCollector midiCollector;
+    std::vector<std::unique_ptr<juce::MidiInput>> midiInputs;
+    juce::String connectedMidiNames;
+
+    juce::Synthesiser synth;
+
+    FxExtra fxExtra;
+    FxExtra::Settings fxSettings;
+    float dlyLpL = 0.0f, dlyLpR = 0.0f;
+
+    // Mono / Legato
+    bool monoActive() const;
+    void renderMono (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi);
+    juce::Array<int> legatoHeld;
+    int legatoBase = -1, legatoCurrent = -1;
+    float legatoVel = 0.8f;
+    bool legatoWasOn = false;
+    SynthParams params;
+    drum::Settings drumSettings;
+    juce::MidiBuffer drumOffs;
+    int currentProgram = 0;
+    double sr = 44100.0;
+
+    // Arpeggiator
+    juce::SortedSet<int> heldNotes;      // notes the arp plays (sorted)
+    juce::SortedSet<int> keysDown;       // keys physically held (latch)
+    juce::Array<int> playedOrder;        // "As Played" mode
+    juce::Array<int> arpSounding;        // notes the arp has switched on
+    int arpPos = 0, arpStepNo = 0, arpLastSingle = -1;
+    double arpSamplesToNext = 0.0;
+    int arpNoteSamples = 0, arpNoteLength = 0;
+    float arpVelocity = 0.8f;
+    bool arpWasOn = false, arpLatchWas = false;
+    juce::Random random;
+
+    // Chord memory: one key plays a chord
+    int chordNotes[128][6] {};
+    int chordCount[128] {};
+    int chordHeld = 0;
+
+    // FX
+    fx::WideChorus chorus;
+    fx::Plate plate;
+    fx::Limiter limiter;
+    using Oversampler = juce::dsp::Oversampling<float>;
+    std::unique_ptr<Oversampler> synthOs, distOs;      // Stimmen in doppelter, Verzerrung in vierfacher Abtastrate
+    juce::AudioBuffer<float> silence;
+    juce::MidiBuffer midiUp;
+    int osMax = 0;
+    void renderSynth (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool legato);
+    void prepareOversampling (int maxBlock);
+    float dcX[2] {}, dcY[2] {}, dlyHp[2] {};
+    juce::SmoothedValue<float> masterSmooth, dlyMixSmooth, dlyFbSmooth;
+    fx::ConcertHall hall;
+    juce::AudioBuffer<float> delayBuffer;
+    int delayWritePos = 0;
+    juce::SmoothedValue<float> delaySamplesSmoothed;
+    double internalPpq = 0.0;
+    float gateGain = 1.0f;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NeonForgeProcessor)
+};
