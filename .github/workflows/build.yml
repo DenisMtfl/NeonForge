@@ -1,0 +1,49 @@
+name: Build NeonForge
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get JUCE
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build VST3 + Standalone
+        run: cmake --build build --config Release --target NeonForge_VST3 NeonForge_Standalone --parallel 4
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse build/NeonForge_artefacts/Release/VST3/NeonForge.vst3 dist/
+          Copy-Item build/NeonForge_artefacts/Release/Standalone/NeonForge.exe dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeonForge-Windows
+          path: dist/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get JUCE
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Configure (Universal: Apple Silicon + Intel)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - name: Build VST3 + Standalone
+        run: cmake --build build --config Release --target NeonForge_VST3 NeonForge_Standalone --parallel 4
+      - name: Package
+        run: |
+          mkdir -p dist
+          cd build/NeonForge_artefacts/Release
+          # ditto keeps the bundle structure and permissions intact
+          ditto -c -k --keepParent Standalone/NeonForge.app ../../../dist/NeonForge-Standalone-macOS.zip
+          ditto -c -k --keepParent VST3/NeonForge.vst3 ../../../dist/NeonForge-VST3-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeonForge-macOS
+          path: dist/
