@@ -15,3 +15,5 @@ cp build/web/neonforge.js build/web/neonforge.wasm dist-web/
 { cat browser/page/worklet-shim.js build/web/neonforge.js; echo; cat browser/page/worklet.js; } > dist-web/neonforge-worklet.js
 rm dist-web/worklet.js dist-web/worklet-shim.js
 echo "Fertig: dist-web/ ($(du -sh dist-web | cut -f1))"
+# Fertige Seite fuer GitHub Pages (Branch main, Ordner docs). docs/screenshots gehoert zur README und bleibt unberuehrt.
+if [ "${PAGES:-0}" = 1 ]; then cp -R dist-web/. docs/; touch docs/.nojekyll; echo "Nach docs/ kopiert"; fi

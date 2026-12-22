@@ -6,6 +6,7 @@ neue Presets und Regler erscheinen also nach dem nächsten Bauen von selbst.
 - **Bauen:** `browser/build.sh` (braucht cmake, python3 und das Emscripten SDK in `.tools/emsdk` oder unter `$EMSDK`; geprüft mit 7.0.5). Ergebnis: `dist-web/`.
   JUCE 8.0.4 liegt in `JUCE/` und wird dabei durch `patch_juce.py` angepasst. Die Änderungen wirken nur unter Emscripten.
 - **Starten:** `NeonForge im Browser starten.command` doppelklicken, dann läuft es auf http://localhost:8765.
+- **Für GitHub Pages:** `PAGES=1 browser/build.sh` legt die fertige Seite nach `docs/`, danach committen.
 - **Klang prüfen:** `browser/build.sh audit`, danach `node build/web/audit.js presets 0 1` und mit der Ausgabe von `NeonForgeSoundAudit presets 0 1` vergleichen.
 
 ## Aufbau
