@@ -60,6 +60,8 @@ public:
     bool previewOn = true;
     void setPreviewOn (bool on);
     void loadPreviewSetting();
+    int takePreviewRequest()   { return previewRequest.exchange (0); }      // Browser-Fassung: Oberflaeche und Klang laufen getrennt
+    void startPreview (int r)  { previewRequest = r; }
 
     juce::AudioProcessorValueTreeState apvts;
 

@@ -7,3 +7,7 @@ dist/
 # Gehoert zur frueheren Fassung mit Orchester, bleibt nur lokal
 web/
 soundfonts/
+
+# Browser-Fassung
+.tools/
+dist-web/
