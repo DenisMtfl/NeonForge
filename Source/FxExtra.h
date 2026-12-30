@@ -10,7 +10,7 @@ public:
 
     void prepare (const juce::dsp::ProcessSpec& spec)
     {
-        sr = spec.sampleRate;
+        sr = spec.sampleRate; maxBlock = juce::jmax ((size_t) 1, (size_t) spec.maximumBlockSize);
         phaser.prepare (spec);
         phaser.setCentreFrequency (900.0f); phaser.setFeedback (0.45f); phaser.setDepth (0.7f);
         for (auto& b : eq) for (auto& f : b) { f.reset(); }
@@ -46,7 +46,11 @@ public:
             phaser.setRate (s.phaserRate);
             phaser.setMix (s.phaser * 0.6f);
             juce::dsp::AudioBlock<float> block (buf);
-            phaser.process (juce::dsp::ProcessContextReplacing<float> (block));
+            for (size_t at = 0; at < block.getNumSamples(); at += maxBlock)      // liefert der Host mehr als angekuendigt, schriebe der Phaser ueber seinen Puffer hinaus
+            {
+                auto part = block.getSubBlock (at, juce::jmin (maxBlock, block.getNumSamples() - at));
+                phaser.process (juce::dsp::ProcessContextReplacing<float> (part));
+            }
         }
 
         if (std::abs (s.low) + std::abs (s.mid) + std::abs (s.high) > 0.05f)
@@ -102,7 +106,7 @@ private:
         for (auto& f : eq[band]) { f.b0 = c[0] / c[3]; f.b1 = c[1] / c[3]; f.b2 = c[2] / c[3]; f.a1 = c[4] / c[3]; f.a2 = c[5] / c[3]; }
     }
 
-    double sr = 44100;
+    double sr = 44100; size_t maxBlock = 512;
     juce::dsp::Phaser<float> phaser;
     Bq eq[3][2];
     float lastLow = 1000, lastMid = 1000, lastHigh = 1000, env = 0, hold[2] {}, count = 0;

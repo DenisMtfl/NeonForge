@@ -85,6 +85,10 @@ inline void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& 
     F ("drumLv1", "Drum Level Snare", unit, 0.8f);
     F ("drumLv2", "Drum Level Hats",  unit, 0.8f);
     F ("drumLv3", "Drum Level Perc",  unit, 0.8f);
+
+    // Arp beginnt mit der Taste (wie bisher) oder rastet bei laufendem Song auf dessen Raster ein
+    // (neu nach 1.0.0, darum Versionsnummer 2: so bleibt in Logic die Reihenfolge der alten Regler gleich)
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "arpStart", 2 }, "Arp Start", StringArray { "Start: Key", "Start: Song Grid" }, 0));
 }
 
 inline double syncBeats (int choice)

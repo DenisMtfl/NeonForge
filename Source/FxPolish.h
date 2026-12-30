@@ -161,6 +161,7 @@ class WideChorus
 {
 public:
     void prepare (double sampleRate) { sr = (float) sampleRate; for (auto& l : line) l.init ((int) (0.04f * sr)); hp[0] = hp[1] = 0; }
+    void reset() { for (auto& l : line) l.clear(); hp[0] = hp[1] = 0; }
     void process (float* L, float* R, int n, float rate, float depth, float amount)
     {
         const float centre[2] { 0.0085f * sr, 0.0127f * sr }, dev = juce::jmin (0.006f, depth * 0.0075f / (0.4f + rate)) * sr;

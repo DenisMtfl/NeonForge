@@ -91,6 +91,7 @@ struct Settings
 {
     int kit = 0, solo = 0;                                     // kit 0 = aus; solo 0 = ganzes Kit, sonst spielt jede Taste diesen Klang in ihrer Tonhoehe
     float tune = 0, decay = .5f, punch = .5f, tone = .5f, crunch = 0, level[4] { .8f, .8f, .8f, .8f }, velAmp = .6f;
+    const float* padGain = nullptr;                            // Beat-Sequencer: Lautstaerke je Spur
 };
 
 class Engine
@@ -143,7 +144,7 @@ private:
         v->bright = std::exp2 ((s.tone - .5f) * 2.6f + (vel - .8f) * 1.2f) * (s.solo > 0 ? std::sqrt (v->pitch) : 1.0f);
         v->len = std::exp2 ((s.decay - .5f) * 4.0f);
         const float lv = s.level[groupOf (pad)] / .8f;
-        v->gain = h.level * lv * lv * .87f * std::pow (juce::jmax (.02f, vel) / .8f, s.velAmp * 1.6f);
+        v->gain = h.level * lv * lv * (s.padGain != nullptr ? s.padGain[pad] : 1.0f) * .87f * std::pow (juce::jmax (.02f, vel) / .8f, s.velAmp * 1.6f);
         h.sweep *= .35f + 1.3f * s.punch;
         const float a = (h.pan + 1.0f) * .7853982f; v->panL = std::cos (a) * 1.414f; v->panR = std::sin (a) * 1.414f;
         auto k = [this] (float tau) { return std::exp (-1.0f / (juce::jmax (.0004f, tau) * sr)); };

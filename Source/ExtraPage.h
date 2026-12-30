@@ -38,7 +38,6 @@ protected:
     void knob (const char* id, const char* name, juce::Colour c)
     {
         auto k = std::make_unique<Knob> (proc.apvts, id, name, c);
-        k->slider.onDragStart = [this] { proc.pushUndo(); };
         addAndMakeVisible (*k);
         knobs[id] = std::move (k);
     }
@@ -136,7 +135,6 @@ public:
             auto s = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
             s->setPopupDisplayEnabled (true, true, nullptr);
             s->setDoubleClickReturnValue (true, 0.0);
-            s->onDragStart = [this] { proc.pushUndo(); };
             s->setColour (juce::Slider::trackColourId, i % 2 ? cyan : magenta);
             addAndMakeVisible (*s);
             amountAtt.push_back (std::make_unique<APVTS::SliderAttachment> (proc.apvts, id + "Amt", *s));

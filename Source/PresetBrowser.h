@@ -21,7 +21,7 @@ public:
         search.onTextChange = [this] { rebuild(); };
         search.onReturnKey = [this] { if (! shown.empty()) load (0); };
         search.onEscapeKey = [this] { if (onClose) onClose(); };
-        search.setJustification (juce::Justification::centredLeft); search.setIndents (10, 0);
+        search.setJustification (juce::Justification::centredLeft); search.setIndents (14, 0);
         addAndMakeVisible (search);
 
         name.setTextToShowWhenEmpty ("Name", textDim);
@@ -30,7 +30,7 @@ public:
         name.setFont (juce::FontOptions (15.0f));
         name.setInputRestrictions (40);
         name.onReturnKey = [this] { save(); };
-        name.setJustification (juce::Justification::centredLeft); name.setIndents (10, 0);
+        name.setJustification (juce::Justification::centredLeft); name.setIndents (14, 0);
         addAndMakeVisible (name);
         saveButton.onClick = [this] { save(); };
         addAndMakeVisible (saveButton);
@@ -106,7 +106,7 @@ public:
         });
         g.setColour (textDim); g.setFont (juce::FontOptions (12.0f));
         g.drawText (juce::String ((int) shown.size()) + " Presets", getWidth() - 200, getHeight() - 26, 184, 18, juce::Justification::centredRight);
-        g.drawText (juce::String::fromUTF8 ("Star = favorite, right-click one of your presets = move to trash"), 176, getHeight() - 26, 560, 18, juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 ("Star = favorite. Right-click one of your presets to update or delete it."), 176, getHeight() - 26, 560, 18, juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -167,7 +167,7 @@ private:
         {
             const int i = at (e.getPosition()); if (i < 0) return;
             const auto entry = owner->all[(size_t) owner->shown[(size_t) i]];
-            if (e.mods.isPopupMenu()) { if (entry.factory < 0) owner->askRemove (entry); return; }
+            if (e.mods.isPopupMenu()) { if (entry.factory < 0) owner->ownPresetMenu (entry); return; }
             if (e.x > cell (i).getRight() - 28) owner->toggleFavourite (entry); else owner->load (i);
         }
     };
@@ -190,10 +190,15 @@ private:
         proc.saveFavourites (favourites);
         rebuild();
     }
-    void askRemove (const Entry& e)
+    void ownPresetMenu (const Entry& e)
     {
-        juce::PopupMenu m; m.addItem (1, "Move \"" + e.name + "\" to the trash");
-        m.showMenuAsync ({}, [safe = juce::Component::SafePointer<PresetBrowser> (this), e] (int r) { if (safe != nullptr && r == 1) { e.file.moveToTrash(); safe->refresh(); } });
+        juce::PopupMenu m; m.addSectionHeader (e.name); m.addItem (2, "Update with the current sound"); m.addItem (1, "Move to the trash");
+        m.showMenuAsync ({}, [safe = juce::Component::SafePointer<PresetBrowser> (this), e] (int r)
+        {
+            if (safe == nullptr || r == 0) return;
+            if (r == 1) e.file.moveToTrash(); else safe->proc.saveUserPreset (e.name);
+            safe->refresh();
+        });
     }
     void save()
     {

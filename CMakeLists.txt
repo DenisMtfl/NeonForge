@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
-project(NeonForge VERSION 1.0.0)
+project(NeonForge VERSION 1.2.0)
+
+# Windows: Laufzeitbibliothek einbauen, damit niemand das Visual-C++-Paket braucht
+if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,6 +64,12 @@ if(NEONFORGE_TESTS)
     target_include_directories(NeonForgeExtraTest PRIVATE Source)
     target_compile_definitions(NeonForgeExtraTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(NeonForgeExtraTest PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+
+    juce_add_console_app(NeonForgeBehaviourTest PRODUCT_NAME "NeonForgeBehaviourTest")
+    target_sources(NeonForgeBehaviourTest PRIVATE Tests/BehaviourTest.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+    target_include_directories(NeonForgeBehaviourTest PRIVATE Source)
+    target_compile_definitions(NeonForgeBehaviourTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1)
+    target_link_libraries(NeonForgeBehaviourTest PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
 
     juce_add_console_app(NeonForgeSoundAudit PRODUCT_NAME "NeonForgeSoundAudit")
     target_sources(NeonForgeSoundAudit PRIVATE Tests/SoundAudit.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)

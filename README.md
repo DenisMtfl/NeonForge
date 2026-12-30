@@ -29,9 +29,16 @@ NeonForge was developed for the most part by Claude, mainly Claude Opus, Anthrop
 - Adjustable analog drift
 
 **Rhythm**
-- Tempo-synced arpeggiator with 9 modes, a step pattern, swing, latch and chords
+- Tempo-synced arpeggiator with 9 modes, a step pattern, swing, latch and chords. It starts with the key or locks to the song grid
 - Trance gate with 16 clickable steps
 - Drum machine with 8 kits and 24 synthesized sounds
+
+**Groove**
+- Beat sequencer with 8 drum tracks, accents, swing and 16 ready-made beats. It plays alongside the synth and keeps running while you switch presets
+- Bass line sequencer with 16 steps, accents, slides and 10 ready-made lines. It follows the key you hold or runs by itself
+- Pump: ducks the synth in time or with every kick of the beat, like a sidechain compressor. The beat is not affected
+- RANDOM creates a new beat or line
+- MIDI: drag the beat or the line into your DAW, or click to save it as a file
 
 **Effects**
 - Distortion, bitcrusher, chorus, phaser, 3-band EQ, compressor, tempo-synced ping-pong delay, plate and hall reverb, output limiter
@@ -40,7 +47,11 @@ NeonForge was developed for the most part by Claude, mainly Claude Opus, Anthrop
 - 289 factory presets, including Techno, House, Melodic House, Tech House, Soft House, Glitch Hop, Future Bass, Lo-Fi, Piano and Drums
 - Browser with search, categories, favorites and your own presets
 - Optional preview that plays a few notes when you select a preset
-- VARIATION randomizes the current sound, and UNDO reverts your last steps
+- VARIATION randomizes the current sound
+- UNDO and REDO cover every knob, menu, switch and step
+
+**Window**
+- Scales from 50 to 250 %: drag the bottom right corner or click the percentage next to the logo. NeonForge remembers the size
 
 ## Screenshots
 
@@ -57,6 +68,11 @@ The pads start at C2. You can also pick a single drum sound and play it at diffe
 ### Modulation matrix
 
 ![Modulation matrix](docs/screenshots/matrix.jpg)
+
+### Groove
+GROOVE in the header opens the beat, the line and the pump. In a DAW both sequencers follow the song: the beat runs while the song plays. In the standalone app and the browser, PLAY starts them right away.
+
+Click a step to turn it on, click again to accent it, and once more to clear it. In the line, drag a note up or down to change its pitch and click it to remove it.
 
 ### More controls
 MORE + opens oscillator modulation, the equalizer and additional effect settings.
@@ -76,7 +92,7 @@ These builds are not notarized by Apple. If macOS blocks them, allow them in **S
 
 1. Raise the version in `CMakeLists.txt`: `project(NeonForge VERSION x.y.z)`.
 2. Commit and push the change.
-3. Open **Actions > Release > Run workflow**, or push a matching tag such as `v1.1.0`.
+3. Open **Actions > Release > Run workflow**, or push a matching tag such as `v1.2.0`.
 
 GitHub then builds both versions and publishes the release.
 
@@ -101,6 +117,15 @@ cmake --build build --target NeonForge_VST3 NeonForge_AU NeonForge_Standalone
 ```
 
 The results are in `build/NeonForge_artefacts/Release`.
+
+### Run the tests
+
+```
+cmake -B build -DNEONFORGE_TESTS=ON
+cmake --build build --config Release --target NeonForge_VST3 NeonForgeExtraTest NeonForgeBehaviourTest
+```
+
+`NeonForgeExtraTest <folder>` plays every preset and checks the controls. `NeonForgeBehaviourTest <folder> <path to NeonForge.vst3>` checks stop, undo, window size and old projects, and loads the finished plug-in the way a DAW does.
 
 ### Install the plug-in
 
