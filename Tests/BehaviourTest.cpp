@@ -245,6 +245,29 @@ int main (int argc, char** argv)
         for (int i = 0; i < a->getParameters().size(); ++i) if (std::abs (a->getParameters()[i]->getValue() - c->getParameters()[i]->getValue()) > .001f) ++differ;
         check (differ == 0, "zweite Instanz uebernimmt das Projekt (" + juce::String (differ) + " Abweichungen)");
         for (double rate : { 44100.0, 96000.0, 192000.0 }) { a->releaseResources(); a->setPlayConfigDetails (0, 2, rate, 512); a->prepareToPlay (rate, 512); check (play (*a, { { 0, on (57) } }, .4, 0, .4, 512) > .001, "Abtastrate " + juce::String (rate)); a->reset(); }
+        {   // Beat folgt dem Song im VST3: wechselnde Puffer, krummes Tempo, Schleife; Anhalten stoppt ihn
+            auto host = make(); host->enableAllBuses(); host->setPlayConfigDetails (0, 2, sr, 512); host->prepareToPlay (sr, 512);
+            auto put = [&] (const juce::String& name, float v) { for (auto* q : host->getParameters()) if (q->getName (64) == name) { q->setValue (v); return; } check (false, "Regler im VST3 fehlt: " + name); };
+            put ("Beat On", 1); put ("Groove Swing", 0); put ("Beat Decay", .15f);
+            for (int t = 1; t < groove::numTracks; ++t) put (juce::String ("Beat ") + groove::tracks()[(size_t) t].name + " Level", 0);
+            Song song; song.bpm = 127.3; host->setPlayHead (&song); const double perSample = song.bpm / 60.0 / sr;
+            juce::Random r (3); std::vector<double> hitAt; double quiet = 0, position = 0; bool looped = false; float last = 0;
+            for (juce::int64 done = 0; done < (juce::int64) (8 * sr);)
+            {
+                const int n = 1 + r.nextInt (512); juce::AudioBuffer<float> b (2, n); juce::MidiBuffer m; song.ppq = position; host->processBlock (b, m);
+                for (int i = 0; i < n; ++i)
+                {
+                    const float x = std::abs (b.getSample (0, i)); quiet = x < .02f ? quiet + 1 : 0;
+                    if (x >= .02f && last >= 2400) hitAt.push_back (position + perSample * i);
+                    last = (float) quiet;
+                }
+                position += perSample * n; done += n; if (! looped && position >= 8.0) { position -= 4.0; looped = true; }
+            }
+            double least = 9, most = -9; for (double h : hitAt) { const double d = (h - std::round (h)) / perSample / sr * 1000.0; least = juce::jmin (least, d); most = juce::jmax (most, d); }
+            printf ("       Beat im VST3: %d Kicks, Lage %.2f bis %.2f ms nach dem Schlag\n", (int) hitAt.size(), least, most);
+            check (hitAt.size() >= 16 && hitAt.size() <= 18 && most - least < 1.5 && std::abs (least) < 5.0, "Beat im VST3 folgt dem Song samt Schleife");
+            song.playing = false; play (*host, {}, 2.0, 0, 1, 512); check (play (*host, {}, 2.0, 0, 2, 512) < 1e-4, "Beat haelt mit dem Song an"); host->setPlayHead (nullptr);
+        }
         for (int i = 0; i < 5; ++i)            // Fenster mehrmals oeffnen, waehrend es klingt
         {
             std::unique_ptr<juce::AudioProcessorEditor> ed (a->createEditor()); check (ed != nullptr && ed->getWidth() > 400, "Fenster im Host");
