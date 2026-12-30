@@ -6,9 +6,11 @@
 #include "DrumEngine.h"
 #include <array>
 #include <atomic>
+#include <cstring>
 
 class NeonForgeProcessor : public juce::AudioProcessor,
                            private juce::MidiInputCallback,
+                           private juce::AudioProcessorListener,
                            private juce::Timer
 {
 public:
@@ -17,6 +19,7 @@ public:
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    void reset() override;              // Host haelt an oder beginnt einen Export: alles verstummt, keine alten Hallfahnen
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
@@ -27,7 +30,7 @@ public:
     bool acceptsMidi() const override                { return true; }
     bool producesMidi() const override               { return false; }
     bool isMidiEffect() const override               { return false; }
-    double getTailLengthSeconds() const override     { return 4.0; }
+    double getTailLengthSeconds() const override;
 
     int getNumPrograms() override;
     int getCurrentProgram() override                 { return currentProgram; }
@@ -52,7 +55,9 @@ public:
     void saveFavourites (const juce::StringArray& list) const;
     void pushUndo();
     bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
     void undo();
+    void redo();
     void randomise();
 
     // Hoerprobe: spielt nach der Auswahl eines Presets ein paar Toene, passend zur Klangart
@@ -60,6 +65,8 @@ public:
     bool previewOn = true;
     void setPreviewOn (bool on);
     void loadPreviewSetting();
+    float loadUiScale() const;                          // Fenstergroesse, gilt fuer alle Instanzen
+    void saveUiScale (float scale) const;
     int takePreviewRequest()   { return previewRequest.exchange (0); }      // Browser-Fassung: Oberflaeche und Klang laufen getrennt
     void startPreview (int r)  { previewRequest = r; }
 
@@ -89,7 +96,17 @@ public:
 private:
     juce::ValueTree fullState();
     void applyState (juce::ValueTree state);
-    std::vector<juce::ValueTree> undoStack;
+    void matchLevel();
+    std::vector<juce::ValueTree> undoStack, redoStack;
+    static void pushTo (std::vector<juce::ValueTree>& stack, juce::ValueTree state);
+    // Rueckgaengig fuer jeden Griff an der Oberflaeche: Regler, Auswahlbox, Schalter und Step melden Anfang und Ende
+    struct Gesture { int index; float before; juce::ValueTree state; };
+    std::vector<Gesture> gestures;
+    int lastGesture = -1; juce::uint32 lastGestureAt = 0;
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+    void audioProcessorChanged (juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override {}
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index) override;
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int index) override;
     juce::Random random2;
     std::atomic<int> previewRequest { 0 };              // 0 nichts, -1 abbrechen, sonst Nummer der Tonfolge
     int previewPhrase = 0;                              // nur Audio-Thread
@@ -101,6 +118,7 @@ private:
     void updateParams (double bpm);
     std::array<std::array<std::atomic<float>*, 3>, mod::slots> matrixParams {};
     void processArp (juce::MidiBuffer& midi, int numSamples, double bpm);
+    void arpFollowSong (double stepSamples, float swing);
     void processChord (juce::MidiBuffer& midi);
     void arpAllOff (juce::MidiBuffer& out, int pos);
     void arpReset();
@@ -109,7 +127,24 @@ private:
     bool arpSwitch (juce::MidiBuffer& midi, int numSamples, double bpm);
     void processFx (juce::AudioBuffer<float>& buffer, double bpm, double ppqStart, bool playing);
     void masterOut (juce::AudioBuffer<float>& buffer);
-    float p (const char* id) const                   { return apvts.getRawParameterValue (id)->load(); }
+    // Reglerwerte ueber eine eigene kleine Tabelle: apvts sucht jedes Mal in einem Baum, das kostet bei kleinen Puffern spuerbar Zeit
+    struct ParamSlot { const char* id = nullptr; std::atomic<float>* value = nullptr; };
+    std::array<ParamSlot, 1024> paramTable {};
+    juce::StringArray paramIds;
+    void buildParamTable();
+    static size_t hashOf (const char* s) noexcept    { juce::uint32 h = 2166136261u; for (; *s != 0; ++s) h = (h ^ (juce::uint8) *s) * 16777619u; return (size_t) (h ^ (h >> 15)); }
+    float p (const char* id) const noexcept
+    {
+        for (size_t i = hashOf (id);; ++i)
+        {
+            const auto& s = paramTable[i % paramTable.size()];
+            if (s.id == nullptr) { jassertfalse; return 0.0f; }
+            if (std::strcmp (s.id, id) == 0) return s.value->load (std::memory_order_relaxed);
+        }
+    }
+    struct OscParams { std::atomic<float> *wave, *oct, *semi, *voices, *detune, *spread, *level; };
+    std::array<OscParams, 2> oscParams {};
+    std::array<std::atomic<float>*, 16> gateSteps {}, arpStepsOn {};
 
     juce::MidiMessageCollector midiCollector;
     std::vector<std::unique_ptr<juce::MidiInput>> midiInputs;
@@ -144,6 +179,11 @@ private:
     int arpNoteSamples = 0, arpNoteLength = 0;
     float arpVelocity = 0.8f;
     bool arpWasOn = false, arpLatchWas = false;
+    double songPpq = 0.0;                // Stand des Songs am Blockanfang, fuer Arp Start "Song Grid"
+    bool songRuns = false;
+    bool arpCatchUp = false;
+    int arpSinceStep = 1 << 20;          // Samples seit dem letzten Schritt
+    juce::MidiBuffer midiScratch;        // Arbeitspuffer, damit der Audio-Thread keinen Speicher anfordert
     juce::Random random;
 
     // Chord memory: one key plays a chord
@@ -170,6 +210,8 @@ private:
     juce::SmoothedValue<float> delaySamplesSmoothed;
     double internalPpq = 0.0;
     float gateGain = 1.0f;
+    bool chorusRan = false, plateRan = false, hallRan = false;
+    juce::SmoothedValue<float> levelMatch;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NeonForgeProcessor)
 };

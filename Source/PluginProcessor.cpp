@@ -7,6 +7,7 @@
 namespace
 {
     constexpr int numVoices = 24;
+    constexpr float plateDryDb = 6.0f;       // so viel lauter gibt der Plattenhall das Direktsignal aus
 
     const juce::StringArray waveNames = [] { juce::StringArray a { "Saw", "Square", "Triangle", "Sine" }; a.addArray (WaveTables::names()); a.add ("Piano"); return a; }();
     const juce::StringArray filterNames { "LP 24", "LP 12", "HP 24", "HP 12", "BP 24", "BP 12" };
@@ -137,6 +138,8 @@ NeonForgeProcessor::NeonForgeProcessor()
         matrixParams[i] = { apvts.getRawParameterValue (id + "Src"), apvts.getRawParameterValue (id + "Dst"), apvts.getRawParameterValue (id + "Amt") };
     }
 
+    buildParamTable();
+    addListener (this);
     midiCollector.reset (44100.0);
     dataFolder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                     #if JUCE_MAC
@@ -145,6 +148,9 @@ NeonForgeProcessor::NeonForgeProcessor()
                      .getChildFile ("NeonForge");
     loadPreviewSetting();
     legatoHeld.ensureStorageAllocated (128);
+    for (auto* a : { &playedOrder, &arpSounding }) a->ensureStorageAllocated (256);
+    for (auto* a : { &heldNotes, &keysDown }) a->ensureStorageAllocated (128);
+    midiScratch.ensureSize (8192);
 
     if (isStandalone())
     {
@@ -153,8 +159,32 @@ NeonForgeProcessor::NeonForgeProcessor()
     }
 }
 
+void NeonForgeProcessor::buildParamTable()
+{
+    for (auto* par : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (par)) paramIds.add (rp->paramID);
+    jassert (paramIds.size() * 2 < (int) paramTable.size());
+    for (const auto& id : paramIds)                          // paramIds bleibt danach unveraendert, die Zeiger bleiben gueltig
+    {
+        size_t i = hashOf (id.toRawUTF8());
+        while (paramTable[i % paramTable.size()].id != nullptr) ++i;
+        paramTable[i % paramTable.size()] = { id.toRawUTF8(), apvts.getRawParameterValue (id) };
+    }
+    for (int o = 0; o < 2; ++o)
+    {
+        auto v = [&] (const char* name) { return apvts.getRawParameterValue ("osc" + juce::String (o + 1) + name); };
+        oscParams[(size_t) o] = { v ("Wave"), v ("Oct"), v ("Semi"), v ("Voices"), v ("Detune"), v ("Spread"), v ("Level") };
+    }
+    for (int i = 0; i < 16; ++i)
+    {
+        gateSteps[(size_t) i]  = apvts.getRawParameterValue ("gateStep" + juce::String (i));
+        arpStepsOn[(size_t) i] = apvts.getRawParameterValue ("arpStep" + juce::String (i));
+    }
+}
+
 NeonForgeProcessor::~NeonForgeProcessor()
 {
+    removeListener (this);
     stopTimer();
     for (auto& in : midiInputs)
         in->stop();
@@ -242,6 +272,36 @@ void NeonForgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     previewPhrase = 0; previewSounding = 0;
     tapClock = 0;
     gateGain = 1.0f;
+    levelMatch.reset (sampleRate, 0.02);
+    levelMatch.setCurrentAndTargetValue (p ("revMix") > 0.001f && p ("revMode") < 0.5f ? 1.0f : juce::Decibels::decibelsToGain (plateDryDb));
+    chorusRan = plateRan = hallRan = false;
+}
+
+void NeonForgeProcessor::reset()
+{
+    const juce::ScopedLock sl (getCallbackLock());
+    if (delayBuffer.getNumSamples() == 0) return;           // noch nicht vorbereitet
+    synth.allNotesOff (0, false);
+    drums.stopAll();
+    arpReset(); arpSounding.clearQuick();
+    std::fill (std::begin (chordCount), std::end (chordCount), 0); chordHeld = 0;
+    legatoHeld.clearQuick(); legatoBase = legatoCurrent = -1;
+    previewPhrase = 0; previewSounding = 0;
+    delayBuffer.clear(); dlyLpL = dlyLpR = 0.0f;
+    chorusRan = plateRan = hallRan = false;                 // leert Chorus und Hall beim naechsten Einsatz
+}
+
+double NeonForgeProcessor::getTailLengthSeconds() const
+{
+    // so lange klingt der Klang nach dem letzten Ton: danach richten sich Hosts beim Export
+    double tail = drumsOn() ? 4.0 : (double) p ("ampR");
+    if (p ("dlyMix") > 0.001f)
+    {
+        const double beat = delayBeats[(int) p ("dlyTime")] * 60.0 / 120.0, fb = p ("dlyFb");
+        tail += fb > 0.01 ? beat * (1.0 + std::log (0.001) / std::log (fb)) : beat;
+    }
+    if (p ("revMix") > 0.001f) tail += p ("revMode") > 0.5f ? 1.2 + 1.8 * p ("revSize") : 0.9 * std::pow (6.0, (double) p ("revSize"));
+    return juce::jlimit (4.0, 30.0, tail);
 }
 
 //==============================================================================
@@ -311,14 +371,14 @@ void NeonForgeProcessor::updateParams (double bpm)
 
     for (int o = 0; o < 2; ++o)
     {
-        const juce::String pre = "osc" + juce::String (o + 1);
-        params.wave[o]   = (int) p ((pre + "Wave").toRawUTF8());
-        params.octave[o] = (int) p ((pre + "Oct").toRawUTF8());
-        params.semi[o]   = (int) p ((pre + "Semi").toRawUTF8());
-        params.voices[o] = (int) p ((pre + "Voices").toRawUTF8());
-        params.detune[o] = p ((pre + "Detune").toRawUTF8());
-        params.spread[o] = p ((pre + "Spread").toRawUTF8());
-        params.level[o]  = p ((pre + "Level").toRawUTF8());
+        const auto& op = oscParams[(size_t) o];
+        params.wave[o]   = (int) op.wave->load();
+        params.octave[o] = (int) op.oct->load();
+        params.semi[o]   = (int) op.semi->load();
+        params.voices[o] = (int) op.voices->load();
+        params.detune[o] = op.detune->load();
+        params.spread[o] = op.spread->load();
+        params.level[o]  = op.level->load();
     }
 
     params.subLevel   = p ("subLevel");
@@ -404,13 +464,14 @@ void NeonForgeProcessor::processChord (juce::MidiBuffer& midi)
     };
     const auto& iv = chords[juce::jlimit (0, (int) std::size (chords) - 1, mode)];
 
-    juce::MidiBuffer out;
+    auto& out = midiScratch; out.clear();
     for (const auto meta : midi)
     {
         const auto msg = meta.getMessage();
         const int pos = meta.samplePosition;
         if (! msg.isNoteOnOrOff())
         {
+            if (msg.isAllNotesOff() || msg.isAllSoundOff()) { std::fill (std::begin (chordCount), std::end (chordCount), 0); chordHeld = 0; }
             out.addEvent (msg, pos);
             continue;
         }
@@ -441,9 +502,30 @@ void NeonForgeProcessor::processChord (juce::MidiBuffer& midi)
 //==============================================================================
 // Arpeggiator: 9 play orders, octave range, straight/triplet/dotted rates, swing,
 // a 16-step rhythm (steps that are off are rests), latch and velocity modes.
+//
+// Arp Start "Song Grid": bei laufendem Song sitzen die Schritte auf dessen Raster, egal wann die Taste kommt.
+void NeonForgeProcessor::arpFollowSong (double stepSamples, float swing)
+{
+    // Lage in Schritten; mit Swing ist der erste Schritt eines Paares laenger
+    const double beats = arpBeats[juce::jlimit (0, (int) std::size (arpBeats) - 1, (int) p ("arpRate"))];
+    const double pos = songPpq / beats, tol = 1.5 / stepSamples;
+    const double pair = std::floor (pos / 2.0), in = pos - 2.0 * pair, first = 1.0 + swing;
+    double to = 0.0; juce::int64 step = (juce::int64) pair * 2;
+    if (in <= tol)              to = juce::jmax (0.0, -in);
+    else if (in <= first + tol) { to = juce::jmax (0.0, first - in); ++step; }
+    else                        { to = 2.0 - in; step += 2; }
+    if (to * stepSamples < 2.0 && arpSinceStep < juce::jmin (64, (int) (stepSamples * 0.25)))      // dieser Schritt ist gerade erklungen
+    {
+        ++step;
+        to += (step % 2 != 0) ? first : 1.0 - swing;
+    }
+    arpSamplesToNext = std::floor (to * stepSamples + 0.5);
+    arpStepNo = (int) (((step % 5040) + 5040) % 5040);      // teilbar durch fast jede Musterlaenge
+}
+
 void NeonForgeProcessor::processArp (juce::MidiBuffer& midi, int numSamples, double bpm)
 {
-    juce::MidiBuffer out;
+    auto& out = midiScratch; out.clear();
     const int rate = juce::jlimit (0, (int) std::size (arpBeats) - 1, (int) p ("arpRate"));
     const double stepSamples = 60.0 / bpm * arpBeats[rate] * sr;
     const float gate   = p ("arpGate");
@@ -455,7 +537,9 @@ void NeonForgeProcessor::processArp (juce::MidiBuffer& midi, int numSamples, dou
     const int length   = juce::jlimit (1, 16, (int) p ("arpLen"));
     bool stepOn[16];
     for (int s = 0; s < 16; ++s)
-        stepOn[s] = p (("arpStep" + juce::String (s)).toRawUTF8()) > 0.5f;
+        stepOn[s] = arpStepsOn[(size_t) s]->load() > 0.5f;
+    const bool grid = songRuns && p ("arpStart") > 0.5f;
+    if (grid) arpFollowSong (stepSamples, swing);
 
     if (arpLatchWas && ! latch)             // latch released: keep only the keys still held
         for (int k = heldNotes.size(); --k >= 0;)
@@ -475,6 +559,11 @@ void NeonForgeProcessor::processArp (juce::MidiBuffer& midi, int numSamples, dou
             ++it;
             if (! msg.isNoteOnOrOff())
             {
+                if (msg.isAllNotesOff() || msg.isAllSoundOff())      // Panik-Taste oder Stopp: auch Latch laesst los
+                {
+                    arpAllOff (out, i);
+                    heldNotes.clearQuick(); keysDown.clearQuick(); playedOrder.clearQuick();
+                }
                 out.addEvent (msg, i);
                 continue;
             }
@@ -487,7 +576,12 @@ void NeonForgeProcessor::processArp (juce::MidiBuffer& midi, int numSamples, dou
                     heldNotes.clear();
                     playedOrder.clearQuick();
                 }
-                if (wasEmpty)                           // start in time with the key press
+                if (wasEmpty && grid)                   // etwas zu spaet gedrueckt: der laufende Schritt klingt noch sofort
+                {
+                    arpPos = 0; arpLastSingle = -1;
+                    if (arpSinceStep < (int) juce::jmin (0.03 * sr, stepSamples * 0.3)) arpCatchUp = true;
+                }
+                else if (wasEmpty)                      // start in time with the key press
                 {
                     arpSamplesToNext = 0.0;
                     arpPos = arpStepNo = 0;
@@ -512,13 +606,16 @@ void NeonForgeProcessor::processArp (juce::MidiBuffer& midi, int numSamples, dou
         if (! arpSounding.isEmpty() && ++arpNoteSamples >= arpNoteLength)
             arpAllOff (out, i);
 
-        if (arpSamplesToNext <= 0.0)
+        const bool late = arpCatchUp; arpCatchUp = false;
+        if (late || arpSamplesToNext <= 0.0)
         {
-            const int stepIdx = arpStepNo % length;
+            const double toNext = arpSamplesToNext;
+            if (late) --arpStepNo; else arpSinceStep = 0;
+            const int stepIdx = (arpStepNo + 5040) % length;
             arpAllOff (out, i);
             double thisStep = stepSamples;
             if (swing > 0.0f)
-                thisStep *= (stepIdx % 2 == 0) ? 1.0 + swing : 1.0 - swing;
+                thisStep *= ((grid ? arpStepNo : stepIdx) % 2 == 0) ? 1.0 + swing : 1.0 - swing;
 
             if (heldNotes.isEmpty())
                 currentArpStep.store (-1);
@@ -589,10 +686,11 @@ void NeonForgeProcessor::processArp (juce::MidiBuffer& midi, int numSamples, dou
                     arpNoteLength = juce::jmax (1, (int) (thisStep * gate));
                 }
             }
-            arpSamplesToNext += thisStep;
+            arpSamplesToNext = late ? toNext : toNext + thisStep;
             ++arpStepNo;
         }
         arpSamplesToNext -= 1.0;
+        if (arpSinceStep < 1 << 20) ++arpSinceStep;
     }
     midi.swapWith (out);
 }
@@ -635,8 +733,10 @@ void NeonForgeProcessor::processFx (juce::AudioBuffer<float>& buffer, double bpm
     const float cMix = p ("chorusMix");
     if (cMix > 0.001f)
     {
+        if (! chorusRan) chorus.reset();
         chorus.process (L, R, n, p ("choRate"), p ("choDepth"), cMix);
     }
+    chorusRan = cMix > 0.001f;
 
     fxExtra.processInserts (buffer, fxSettings);      // crusher, phaser, EQ
 
@@ -678,11 +778,15 @@ void NeonForgeProcessor::processFx (juce::AudioBuffer<float>& buffer, double bpm
 
     // --- Reverb
     const float rMix = p ("revMix");
-    if (rMix > 0.001f && p ("revMode") > 0.5f)
+    const bool useHall = rMix > 0.001f && p ("revMode") > 0.5f, usePlate = rMix > 0.001f && ! useHall;
+    if (useHall && ! hallRan) hall.reset();              // sonst kaeme die Hallfahne von vorhin noch einmal
+    if (usePlate && ! plateRan) plate.reset();
+    hallRan = useHall; plateRan = usePlate;
+    if (useHall)
     {
         hall.process (L, R, n, p ("revSize"), rMix);
     }
-    else if (rMix > 0.001f)
+    else if (usePlate)
     {
         plate.process (L, R, n, p ("revSize"), p ("revDamp"), rMix);
     }
@@ -700,7 +804,7 @@ void NeonForgeProcessor::processFx (juce::AudioBuffer<float>& buffer, double bpm
         const float coeff = std::exp (-1.0f / (smoothMs * 0.001f * (float) sr));
         bool steps[16];
         for (int s = 0; s < 16; ++s)
-            steps[s] = p (("gateStep" + juce::String (s)).toRawUTF8()) > 0.5f;
+            steps[s] = gateSteps[(size_t) s]->load() > 0.5f;
 
         int step = 0;
         for (int i = 0; i < n; ++i)
@@ -724,6 +828,12 @@ void NeonForgeProcessor::processFx (juce::AudioBuffer<float>& buffer, double bpm
     }
 
     fxExtra.processOutput (buffer, fxSettings);        // compressor, stereo width
+
+    // Der Plattenhall gibt das Direktsignal doppelt so laut aus. Ohne Hall und mit Concert Hall gleicht das hier aus, sonst
+    // wuerde der Klang halb so laut, sobald man REVERB ganz zudreht oder die Hallart wechselt.
+    levelMatch.setTargetValue (usePlate ? 1.0f : juce::Decibels::decibelsToGain (plateDryDb));
+    if (levelMatch.isSmoothing() || ! usePlate)
+        for (int i = 0; i < n; ++i) { const float g = levelMatch.getNextValue(); L[i] *= g; R[i] *= g; }
     masterOut (buffer);
 }
 
@@ -748,7 +858,7 @@ void NeonForgeProcessor::masterOut (juce::AudioBuffer<float>& buffer)
     }
 
     scopeWritePos.store (wp);
-    outputLevel.store (juce::jmax (peak, outputLevel.load() * 0.85f));
+    outputLevel.store (juce::jmax (peak, outputLevel.load() * std::exp (-(float) n / (0.066f * (float) sr))));      // faellt bei jeder Puffergroesse gleich schnell
 }
 
 //==============================================================================
@@ -857,6 +967,7 @@ void NeonForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             if (auto q = pos->getPpqPosition()) ppq = *q;
             playing = pos->getIsPlaying();
         }
+    songPpq = ppq; songRuns = playing;
 
     updateParams (bpm);
     if (isStandalone())
@@ -941,6 +1052,16 @@ void NeonForgeProcessor::setCurrentProgram (int index)
         for (int i = 0; i < 16; ++i)
             if (auto* rp = apvts.getParameter ("gateStep" + juce::String (i)))
                 rp->setValueNotifyingHost (gate[i] == 'x' ? 1.0f : 0.0f);
+
+    matchLevel();                       // die Pegel der Werks-Presets sind ohne den Ausgleich gemessen
+}
+
+// ohne Plattenhall ist der Klang jetzt um plateDryDb lauter (siehe processFx): MASTER nimmt genau das zurueck
+void NeonForgeProcessor::matchLevel()
+{
+    if (p ("revMix") > 0.001f && p ("revMode") < 0.5f) return;
+    if (auto* master = apvts.getParameter ("master"))
+        master->setValueNotifyingHost (master->convertTo0to1 (p ("master") - plateDryDb));
 }
 
 //==============================================================================
@@ -951,6 +1072,7 @@ juce::ValueTree NeonForgeProcessor::fullState()
     state.setProperty ("userPreset", userPresetName, nullptr);
     state.setProperty ("pureSynth", true, nullptr);
     state.setProperty ("dynamics", true, nullptr);
+    state.setProperty ("levelMatch", true, nullptr);
     return state;
 }
 
@@ -1009,17 +1131,51 @@ void NeonForgeProcessor::saveFavourites (const juce::StringArray& list) const
         dataFolder.getChildFile ("Favoriten.txt").replaceWithText (list.joinIntoString ("\n"));
 }
 
+void NeonForgeProcessor::pushTo (std::vector<juce::ValueTree>& stack, juce::ValueTree state)
+{
+    stack.push_back (std::move (state));
+    if (stack.size() > 60) stack.erase (stack.begin());
+}
+
 void NeonForgeProcessor::pushUndo()
 {
-    undoStack.push_back (fullState());
-    if (undoStack.size() > 60) undoStack.erase (undoStack.begin());
+    pushTo (undoStack, fullState());
+    redoStack.clear(); lastGesture = -1;
 }
 
 void NeonForgeProcessor::undo()
 {
     if (undoStack.empty()) return;
-    const auto last = undoStack.back(); undoStack.pop_back();
+    pushTo (redoStack, fullState());
+    const auto last = undoStack.back(); undoStack.pop_back(); lastGesture = -1;
     applyState (last);
+}
+
+void NeonForgeProcessor::redo()
+{
+    if (redoStack.empty()) return;
+    pushTo (undoStack, fullState());
+    const auto next = redoStack.back(); redoStack.pop_back(); lastGesture = -1;
+    applyState (next);
+}
+
+void NeonForgeProcessor::audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index)
+{
+    if (auto* par = getParameters()[index]) gestures.push_back ({ index, par->getValue(), fullState() });
+}
+
+void NeonForgeProcessor::audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int index)
+{
+    const auto it = std::find_if (gestures.begin(), gestures.end(), [index] (const auto& g) { return g.index == index; });
+    if (it == gestures.end()) return;
+    const auto g = *it; gestures.erase (it);
+    if (juce::exactlyEqual (getParameters()[index]->getValue(), g.before)) return;        // nur angeklickt, nichts geaendert
+
+    const auto now = juce::Time::getMillisecondCounter();       // Mausrad: viele kleine Schritte sind ein Schritt zurueck
+    const bool same = index == lastGesture && now - lastGestureAt < 600 && ! undoStack.empty();
+    lastGesture = index; lastGestureAt = now;
+    redoStack.clear();
+    if (! same) pushTo (undoStack, g.state);
 }
 
 //==============================================================================
@@ -1105,6 +1261,17 @@ void NeonForgeProcessor::setPreviewOn (bool on)
     if (on) flag.deleteFile(); else if (dataFolder.createDirectory().wasOk()) flag.create();
 }
 
+float NeonForgeProcessor::loadUiScale() const
+{
+    const float v = dataFolder.getChildFile ("Fenstergroesse.txt").loadFileAsString().getFloatValue();
+    return v >= 0.4f && v <= 4.0f ? v : 1.0f;
+}
+
+void NeonForgeProcessor::saveUiScale (float scale) const
+{
+    if (dataFolder.createDirectory().wasOk()) dataFolder.getChildFile ("Fenstergroesse.txt").replaceWithText (juce::String (scale, 3));
+}
+
 // Variation des aktuellen Klangs: Klangfarbe und Bewegung aendern sich, Tonhoehe, Lautstaerke und Rhythmus bleiben.
 void NeonForgeProcessor::randomise()
 {
@@ -1164,6 +1331,7 @@ void NeonForgeProcessor::applyState (juce::ValueTree state)
             if (! state.hasProperty ("dynamics"))
                 for (auto [id, v] : { std::pair<const char*, float> { "velAmp", 0.35f }, { "velCut", 0.0f } })
                     if (auto* rp = apvts.getParameter (id)) rp->setValueNotifyingHost (rp->convertTo0to1 (v));
+            if (! state.hasProperty ("levelMatch")) matchLevel();       // Projekt aus 1.0.0: klingt so laut wie zuvor
         }
 }
 

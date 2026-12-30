@@ -85,6 +85,9 @@ inline void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& 
     F ("drumLv1", "Drum Level Snare", unit, 0.8f);
     F ("drumLv2", "Drum Level Hats",  unit, 0.8f);
     F ("drumLv3", "Drum Level Perc",  unit, 0.8f);
+
+    // Arp beginnt mit der Taste (wie bisher) oder rastet bei laufendem Song auf dessen Raster ein
+    Ch ("arpStart", "Arp Start", { "Start: Key", "Start: Song Grid" });
 }
 
 inline double syncBeats (int choice)

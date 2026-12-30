@@ -109,16 +109,19 @@ namespace NeonGlass
     struct Cache
     {
         juce::Image img;
+        int factor = 2;
         void invalidate() { img = {}; }
         template <typename Render>
         void draw (juce::Graphics& g, int w, int h, Render&& render)
         {
             if (w <= 0 || h <= 0) return;
-            if (img.isNull() || img.getWidth() != w * 2 || img.getHeight() != h * 2)
+            const float pixels = g.getInternalContext().getPhysicalPixelScaleFactor();      // grosses Fenster auf feinem Bildschirm: dreifach
+            if (const int want = pixels > 2.05f ? 3 : 2; want != factor) { factor = want; img = {}; }
+            if (img.isNull() || img.getWidth() != w * factor || img.getHeight() != h * factor)
             {
-                img = juce::Image (juce::Image::ARGB, w * 2, h * 2, true);
+                img = juce::Image (juce::Image::ARGB, w * factor, h * factor, true);
                 juce::Graphics ig (img);
-                ig.addTransform (juce::AffineTransform::scale (2.0f));
+                ig.addTransform (juce::AffineTransform::scale ((float) factor));
                 render (ig);
             }
             g.drawImage (img, juce::Rectangle<float> (0, 0, (float) w, (float) h));
@@ -138,6 +141,10 @@ public:
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
+    void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
+    void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;
+    void drawCornerResizer (juce::Graphics&, int w, int h, bool over, bool dragging) override;
+    juce::Font getTextButtonFont (juce::TextButton&, int height) override { return juce::FontOptions (juce::jmin (16.0f, (float) height * (height < 20 ? 0.7f : 0.6f))); }
     juce::Font getComboBoxFont (juce::ComboBox&) override       { return juce::FontOptions (13.0f, juce::Font::bold); }
     juce::Font getPopupMenuFont() override                      { return juce::FontOptions (14.0f); }
 };
@@ -184,14 +191,18 @@ private:
 };
 
 //==============================================================================
-class NeonForgeEditor : public juce::AudioProcessorEditor, private juce::Timer
+// Die ganze Oberflaeche in fester Entwurfsgroesse; das Fenster darum (NeonForgeEditor) vergroessert oder verkleinert sie.
+class NeonForgeView : public juce::Component, private juce::Timer
 {
 public:
-    explicit NeonForgeEditor (NeonForgeProcessor&);
-    ~NeonForgeEditor() override;
+    explicit NeonForgeView (NeonForgeProcessor&);
+    ~NeonForgeView() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+
+    juce::TextButton sizeButton;          // zeigt die Groesse in Prozent und oeffnet die Auswahl
 
 private:
     void timerCallback() override;
@@ -208,7 +219,7 @@ private:
     NeonLookAndFeel lnf;
 
     ScopeView scope;
-    juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, undoButton, diceButton { "VARIATION" };
+    juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, undoButton { "UNDO" }, redoButton { "REDO" }, diceButton { "VARIATION" };
     std::unique_ptr<juce::TooltipWindow> tips;
 
     std::map<juce::String, std::unique_ptr<Knob>> knobs;
@@ -222,6 +233,7 @@ private:
     std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
     juce::Label midiStatus;
     static constexpr int keyboardHeight = 80;
+    int keyOctave = 4;                    // Oktave der PC-Tasten, Z und X verschieben sie
 
     std::vector<Panel> panels;
     NeonGlass::Cache glass;
@@ -238,6 +250,33 @@ private:
     static constexpr int buttonPage[3] { 1, 2, 4 };
     juce::ToggleButton pageButtons[3];
     bool drumsShown = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NeonForgeView)
+};
+
+//==============================================================================
+// Das Fenster: beliebig gross ziehbar bei festem Seitenverhaeltnis, die Groesse bleibt gespeichert.
+class NeonForgeEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit NeonForgeEditor (NeonForgeProcessor&);
+    ~NeonForgeEditor() override;
+    void paint (juce::Graphics& g) override { g.fillAll (NeonColours::bg); }
+    void resized() override;
+
+    static constexpr float minScale = 0.5f, maxScale = 2.5f;
+    float scale() const { return (float) getWidth() / (float) view.getWidth(); }
+    void setScale (float newScale);
+    float largestScale() const;           // was auf den Bildschirm passt
+    NeonForgeView view;
+
+private:
+    void timerCallback() override;        // speichert die Groesse, sobald das Ziehen aufhoert
+    void showSizeMenu();
+    NeonForgeProcessor& proc;
+    void save();
+    bool ready = false;
+    float openedAt = 1.0f;                // nur was der Nutzer aendert, wird gespeichert
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NeonForgeEditor)
 };

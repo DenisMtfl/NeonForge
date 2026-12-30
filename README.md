@@ -29,7 +29,7 @@ NeonForge was developed for the most part by Claude, mainly Claude Opus, Anthrop
 - Adjustable analog drift
 
 **Rhythm**
-- Tempo-synced arpeggiator with 9 modes, a step pattern, swing, latch and chords
+- Tempo-synced arpeggiator with 9 modes, a step pattern, swing, latch and chords. It starts with the key or locks to the song grid
 - Trance gate with 16 clickable steps
 - Drum machine with 8 kits and 24 synthesized sounds
 
@@ -40,7 +40,11 @@ NeonForge was developed for the most part by Claude, mainly Claude Opus, Anthrop
 - 289 factory presets, including Techno, House, Melodic House, Tech House, Soft House, Glitch Hop, Future Bass, Lo-Fi, Piano and Drums
 - Browser with search, categories, favorites and your own presets
 - Optional preview that plays a few notes when you select a preset
-- VARIATION randomizes the current sound, and UNDO reverts your last steps
+- VARIATION randomizes the current sound
+- UNDO and REDO cover every knob, menu, switch and step
+
+**Window**
+- Scales from 50 to 250 %: drag the bottom right corner or click the percentage next to the logo. NeonForge remembers the size
 
 ## Screenshots
 
@@ -101,6 +105,15 @@ cmake --build build --target NeonForge_VST3 NeonForge_AU NeonForge_Standalone
 ```
 
 The results are in `build/NeonForge_artefacts/Release`.
+
+### Run the tests
+
+```
+cmake -B build -DNEONFORGE_TESTS=ON
+cmake --build build --config Release --target NeonForge_VST3 NeonForgeExtraTest NeonForgeBehaviourTest
+```
+
+`NeonForgeExtraTest <folder>` plays every preset and checks the controls. `NeonForgeBehaviourTest <folder> <path to NeonForge.vst3>` checks stop, undo, window size and old projects, and loads the finished plug-in the way a DAW does.
 
 ### Install the plug-in
 

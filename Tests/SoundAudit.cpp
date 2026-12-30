@@ -82,9 +82,9 @@ int main (int argc, char** argv)
             p.setCurrentProgram (0); for (auto id : { "revMix", "m1Amt", "m2Amt", "m3Amt", "m4Amt", "drift", "velCut" }) set (p, id, 0); set (p, "osc1Voices", 1); set (p, "ampS", 1); set (p, "fltCutoff", 20000); set (p, "fltReso", 0); set (p, "master", -12);
             set (p, "osc1Wave", (float) (k < 3 ? k : 0)); if (k == 3) set (p, "fltDrive", 1); if (k == 4) { set (p, "distDrive", .6f); set (p, "distMix", 1); }
             const int note = 96; auto a = play (p, { { .05, note, .8f } }, 1.0); const double f0 = 440 * std::pow (2.0, (note - 69) / 12.0);
-            juce::dsp::FFT fft (14); std::vector<float> x (32768, 0.f); for (int i = 0; i < 16384; ++i) x[(size_t) i] = a.getSample (0, 20000 + i) * (float) (.35875 - .48829 * std::cos (2 * M_PI * i / 16384) + .14128 * std::cos (4 * M_PI * i / 16384) - .01168 * std::cos (6 * M_PI * i / 16384));
+            juce::dsp::FFT fft (14); std::vector<float> x (32768, 0.f); for (int i = 0; i < 16384; ++i) x[(size_t) i] = a.getSample (0, 20000 + i) * (float) (.35875 - .48829 * std::cos (2 * juce::MathConstants<double>::pi * i / 16384) + .14128 * std::cos (4 * juce::MathConstants<double>::pi * i / 16384) - .01168 * std::cos (6 * juce::MathConstants<double>::pi * i / 16384));
             fft.performFrequencyOnlyForwardTransform (x.data()); double on = 0, off = 0; for (int i = 20; i < 5500; ++i) { const double h = i * sr / 16384 / f0; const bool near = std::abs (h - std::round (h)) * f0 < 20; (near ? on : off) += x[(size_t) i] * x[(size_t) i]; }
-            printf ("%s: Aliasing %.0f dB\n", (const char*[]) { "Saw", "Square", "Triangle", "Saw + Filter-Drive", "Saw + Distortion" }[k], 10 * std::log10 (off / on));
+            printf ("%s: Aliasing %.0f dB\n", std::array<const char*, 5> { "Saw", "Square", "Triangle", "Saw + Filter-Drive", "Saw + Distortion" }[(size_t) k], 10 * std::log10 (off / on));
         }
     if (mode == "cpu")          // Rechenzeit in Prozent der Echtzeit, sechs Noten
         for (int i = 0; i < p.getNumPrograms(); ++i)
@@ -94,6 +94,22 @@ int main (int argc, char** argv)
             const double t0 = juce::Time::getMillisecondCounterHiRes(); play (p, e, 3.0);
             printf ("C %5.1f %%  %s\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 30.0, p.getProgramName (i).toRawUTF8());
         }
+    if (mode == "blocks")       // Rechenzeit in Prozent der Echtzeit bei kleinen und grossen Puffern: in Ruhe und mit sechs Noten
+        for (int i : { 0, 3, 20, 91, 156, 200, 250 })
+            for (int size : { 32, 128, 512 })
+                for (int notes : { 0, 6 })
+                {
+                    p.setCurrentProgram (i); p.setPlayConfigDetails (0, 2, sr, size); p.prepareToPlay (sr, size);
+                    juce::AudioBuffer<float> b (2, size); juce::MidiBuffer m; const int count = (int) (2.0 * sr / size); double best = 1e9;
+                    for (int run = 0; run < 3; ++run)      // der schnellste von drei Laeufen, sonst misst man andere Programme mit
+                    {
+                        for (int k : { 48, 55, 60, 64, 67, 72 }) if (notes > 0) m.addEvent (juce::MidiMessage::noteOn (1, k, .8f), 0);
+                        const double t0 = juce::Time::getMillisecondCounterHiRes();
+                        for (int k = 0; k < count; ++k) { p.processBlock (b, m); m.clear(); }
+                        best = std::min (best, juce::Time::getMillisecondCounterHiRes() - t0);
+                    }
+                    printf ("B %-34s %3d Samples, %d Noten: %5.2f %%\n", p.getProgramName (i).toRawUTF8(), size, notes, best / 20.0);
+                }
     if (mode == "still")        // sind die Spruenge Teil der Wellenform (bleiben ohne Matrix) oder Regelrauschen?
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {

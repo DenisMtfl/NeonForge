@@ -52,6 +52,7 @@ int main (int argc, char** argv)
     const int part = argc > 2 ? atoi (argv[2]) : 0, parts = argc > 3 ? atoi (argv[3]) : 1;      // Presets, Hoerproben, Variationen und Kits auf mehrere Laeufe verteilt
     auto owned = std::make_unique<NeonForgeProcessor>(); auto& p = *owned;
     p.setPlayConfigDetails (0, 2, sr, bs);
+    p.dataFolder = outDir.getChildFile ("daten");      // nie die Einstellungen des Nutzers anfassen
 
     // ---- 1) alle Presets
     const int first = 0;
@@ -297,6 +298,7 @@ int main (int argc, char** argv)
     // ---- 5) Oberflaeche beider Seiten
     juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    auto& view = dynamic_cast<NeonForgeEditor&> (*ed).view; dynamic_cast<NeonForgeEditor&> (*ed).setScale (1.0f);
     auto shot = [&] (const char* name)
     {
         juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
@@ -304,14 +306,14 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f), os);
     };
     shot ("Seite1.png");
-    auto press = [&] (const char* t) { for (auto* c : ed->getChildren()) if (auto* b = dynamic_cast<juce::ToggleButton*> (c)) if (b->getButtonText() == t) b->onClick(); };
+    auto press = [&] (const char* t) { for (auto* c : view.getChildren()) if (auto* b = dynamic_cast<juce::ToggleButton*> (c)) if (b->getButtonText() == t) b->onClick(); };
     press ("MORE +"); shot ("Seite2.png");
     press ("MATRIX");   shot ("Seite3.png");
     press ("MATRIX");
     // Browser, eigene Presets, Rueckgaengig, Variation (in einem eigenen Ordner)
     p.dataFolder = outDir.getChildFile ("daten"); p.dataFolder.deleteRecursively(); p.setPreviewOn (true);      // unabhaengig von der Einstellung des Nutzers
     p.setCurrentProgram (91);
-    auto click = [&] (const juce::String& t) { for (auto* c : ed->getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c)) if (b->getButtonText() == t) { b->onClick(); return true; } return false; };
+    auto click = [&] (const juce::String& t) { for (auto* c : view.getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c)) if (b->getButtonText() == t) { b->onClick(); return true; } return false; };
     juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
     p.saveFavourites ({ "W:Talking Lead", "W:Vocal Cloud", "W:Acid Screamer" });
     set (p, "fltReso", .61f); check (p.saveUserPreset ("Mein Test"), "eigenes Preset sichern");
@@ -415,9 +417,9 @@ int main (int argc, char** argv)
         press ("DRUMS"); press ("DRUMS"); p.setCurrentProgram (156); juce::MessageManager::getInstance()->runDispatchLoopUntil (250);
         juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; for (int n : { 36, 39, 46, 50 }) m.addEvent (juce::MidiMessage::noteOn (1, n, .9f), 0); p.processBlock (b, m);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60); shot ("Seite5.png");
-        bool shown = false; for (auto* c : ed->getChildren()) if (dynamic_cast<DrumPage*> (c) && c->isVisible()) shown = true; check (shown, "Drum-Seite oeffnet sich");
+        bool shown = false; for (auto* c : view.getChildren()) if (dynamic_cast<DrumPage*> (c) && c->isVisible()) shown = true; check (shown, "Drum-Seite oeffnet sich");
         p.setCurrentProgram (3); juce::MessageManager::getInstance()->runDispatchLoopUntil (250);
-        for (auto* c : ed->getChildren()) if (dynamic_cast<DrumPage*> (c) && c->isVisible()) check (false, "Drum-Seite schliesst sich");
+        for (auto* c : view.getChildren()) if (dynamic_cast<DrumPage*> (c) && c->isVisible()) check (false, "Drum-Seite schliesst sich");
     }
     ed.reset();
 

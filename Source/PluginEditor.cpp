@@ -170,6 +170,30 @@ void NeonLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
                      highlighted ? cyan : juce::Colours::white.withAlpha (0.16f));
 }
 
+void NeonLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int w, int h, juce::TextEditor& e)
+{
+    if (e.findParentComponentOfClass<juce::AlertWindow>() != nullptr) { LookAndFeel_V4::fillTextEditorBackground (g, w, h, e); return; }
+    const auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+    g.setColour (e.findColour (juce::TextEditor::backgroundColourId));
+    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+}
+
+void NeonLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int w, int h, juce::TextEditor& e)
+{
+    if (e.findParentComponentOfClass<juce::AlertWindow>() != nullptr) { LookAndFeel_V4::drawTextEditorOutline (g, w, h, e); return; }
+    const auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+    const float rad = r.getHeight() * 0.5f;
+    NeonGlass::specularRim (g, r, rad, 0.8f);
+    if (e.hasKeyboardFocus (true)) { g.setColour (e.findColour (juce::TextEditor::focusedOutlineColourId).withAlpha (0.8f)); g.drawRoundedRectangle (r.reduced (1.0f), rad - 1.0f, 1.4f); }
+}
+
+void NeonLookAndFeel::drawCornerResizer (juce::Graphics& g, int w, int h, bool over, bool dragging)
+{
+    g.setColour (over || dragging ? cyan : juce::Colours::white.withAlpha (0.45f));
+    for (float d : { 0.25f, 0.55f })
+        g.drawLine ((float) w * d, (float) h - 2.0f, (float) w - 2.0f, (float) h * d, 1.6f);
+}
+
 //==============================================================================
 Knob::Knob (juce::AudioProcessorValueTreeState& s, const juce::String& id, const juce::String& name, juce::Colour accent)
 {
@@ -332,8 +356,8 @@ void StepButton::paintButton (juce::Graphics& g, bool highlighted, bool)
 }
 
 //==============================================================================
-NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), scope (p)
+NeonForgeView::NeonForgeView (NeonForgeProcessor& p)
+    : proc (p), scope (p)
 {
     setLookAndFeel (&lnf);
 
@@ -348,15 +372,18 @@ NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
     pages[2] = std::move (browser);
     pages[3] = std::make_unique<DrumPage> (proc);
 
-    for (auto* b : { &presetButton, &prevButton, &nextButton, &undoButton, &diceButton }) addAndMakeVisible (*b);
+    for (auto* b : { &presetButton, &prevButton, &nextButton, &undoButton, &redoButton, &diceButton, &sizeButton }) addAndMakeVisible (*b);
     presetButton.onClick = [this, br] { const bool open = activePage != 3; if (open) br->refresh(); else br->clearSearch(); showPage (open ? 3 : proc.drumsOn() ? 4 : 0); if (open && isShowing()) br->focusSearch(); };
     prevButton.onClick = [br] { br->step (-1); };
     nextButton.onClick = [br] { br->step (1); };
-    undoButton.setButtonText ("UNDO");
     undoButton.onClick = [this] { proc.undo(); };
+    redoButton.onClick = [this] { proc.redo(); };
     diceButton.onClick = [this] { proc.randomise(); };
     presetButton.setTooltip ("Search, load and save presets");
     undoButton.setTooltip ("Undo the last step");
+    redoButton.setTooltip ("Redo what you have undone");
+    sizeButton.setTooltip ("Window size. You can also drag the bottom right corner.");
+    sizeButton.setButtonText ("100 %");
     diceButton.setTooltip ("Randomize the current sound");
     tips = std::make_unique<juce::TooltipWindow> (this, 600);
 
@@ -404,6 +431,8 @@ NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
     addKnob ("arpLen",   "STEPS", cyan);
     addCombo ("arpVel");
     addCombo ("chordMode");
+    addCombo ("arpStart");
+    combos["arpStart"]->setTooltip ("Key: the arp starts when you press a key. Song Grid: while the song plays, its steps follow the song's beat.");
     for (int i = 0; i < 16; ++i)
     {
         auto b = std::make_unique<StepButton> (i, proc.currentArpStep);
@@ -454,7 +483,7 @@ NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
         keyboard->setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, cyan.withAlpha (0.35f));
         keyboard->setColour (juce::MidiKeyboardComponent::shadowColourId, juce::Colours::transparentBlack);
         keyboard->setOctaveForMiddleC (4);
-        keyboard->setKeyPressBaseOctave (4);   // PC keys A W S E D F T G Y H U J K = C4..C5
+        keyboard->setKeyPressBaseOctave (keyOctave);   // PC keys A W S E D F T G Y H U J K = C4..C5
         keyboard->setAvailableRange (24, 108);
         keyboard->setLowestVisibleKey (36);
         keyboard->setWantsKeyboardFocus (true);
@@ -483,23 +512,22 @@ NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
     startTimerHz (30);
 }
 
-NeonForgeEditor::~NeonForgeEditor()
+NeonForgeView::~NeonForgeView()
 {
     stopTimer();
     setLookAndFeel (nullptr);
 }
 
-Knob* NeonForgeEditor::addKnob (const juce::String& id, const juce::String& name, juce::Colour accent)
+Knob* NeonForgeView::addKnob (const juce::String& id, const juce::String& name, juce::Colour accent)
 {
     auto k = std::make_unique<Knob> (proc.apvts, id, name, accent);
     addAndMakeVisible (*k);
-    k->slider.onDragStart = [this] { proc.pushUndo(); };
     auto* raw = k.get();
     knobs[id] = std::move (k);
     return raw;
 }
 
-juce::ComboBox* NeonForgeEditor::addCombo (const juce::String& id)
+juce::ComboBox* NeonForgeView::addCombo (const juce::String& id)
 {
     auto c = std::make_unique<juce::ComboBox>();
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id)))
@@ -511,7 +539,7 @@ juce::ComboBox* NeonForgeEditor::addCombo (const juce::String& id)
     return raw;
 }
 
-juce::ToggleButton* NeonForgeEditor::addToggle (const juce::String& id, const juce::String& textOn)
+juce::ToggleButton* NeonForgeView::addToggle (const juce::String& id, const juce::String& textOn)
 {
     auto t = std::make_unique<juce::ToggleButton> (textOn);
     t->setColour (juce::ToggleButton::tickColourId, id.startsWith ("arp") ? cyan : magenta);
@@ -522,7 +550,7 @@ juce::ToggleButton* NeonForgeEditor::addToggle (const juce::String& id, const ju
     return raw;
 }
 
-void NeonForgeEditor::showPage (int page)
+void NeonForgeView::showPage (int page)
 {
     activePage = page;
     for (int k = 0; k < 4; ++k) pages[k]->setVisible (page == k + 1);
@@ -544,16 +572,30 @@ void NeonForgeEditor::showPage (int page)
     else if (keyboard && isShowing()) keyboard->grabKeyboardFocus();      // PC-Tasten spielen wieder Noten
 }
 
-void NeonForgeEditor::showPresetName()
+void NeonForgeView::showPresetName()
 {
     const auto n = proc.displayName();
     if (presetButton.getButtonText() != n) presetButton.setButtonText (n);
     undoButton.setEnabled (proc.canUndo());
     undoButton.setAlpha (proc.canUndo() ? 1.0f : 0.4f);
+    redoButton.setEnabled (proc.canRedo());
+    redoButton.setAlpha (proc.canRedo() ? 1.0f : 0.4f);
+}
+
+// Z und X verschieben die Oktave der PC-Tasten; die Notentasten selbst nimmt die Klaviatur
+bool NeonForgeView::keyPressed (const juce::KeyPress& key)
+{
+    if (keyboard == nullptr || key.getModifiers().isAnyModifierKeyDown()) return false;
+    const auto c = juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) key.getKeyCode());
+    if (c != 'z' && c != 'x') return false;
+    proc.keyboardState.allNotesOff (1);                 // eine gehaltene Taste wuerde sonst in der alten Oktave haengen
+    keyOctave = juce::jlimit (1, 8, keyOctave + (c == 'x' ? 1 : -1));
+    keyboard->setKeyPressBaseOctave (keyOctave);
+    return true;
 }
 
 // zeigt an jedem Regler, wie weit die Matrix ihn verschiebt
-void NeonForgeEditor::updateModRings()
+void NeonForgeView::updateModRings()
 {
     static const std::pair<int, const char*> target[] { { mod::dCutoff, "fltCutoff" }, { mod::dReso, "fltReso" }, { mod::dFltEnv, "fltEnv" }, { mod::dPosA, "osc1Pos" }, { mod::dPosB, "osc2Pos" },
         { mod::dLevelA, "osc1Level" }, { mod::dLevelB, "osc2Level" }, { mod::dSub, "subLevel" }, { mod::dNoise, "noiseLevel" }, { mod::dDetune, "osc1Detune" }, { mod::dRate1, "lfoRate" } };
@@ -571,7 +613,7 @@ void NeonForgeEditor::updateModRings()
     }
 }
 
-void NeonForgeEditor::timerCallback()
+void NeonForgeView::timerCallback()
 {
     scope.refresh();
     updateLights();
@@ -589,7 +631,7 @@ void NeonForgeEditor::timerCallback()
     if (keyboard)
     {
         const auto devs = proc.getConnectedMidiDevices();
-        midiStatus.setText (devs.isEmpty() ? "MIDI: no device found - play the computer keys A..K"
+        midiStatus.setText (devs.isEmpty() ? "MIDI: no device found - play the computer keys A..K, octave " + juce::String (keyOctave) + " (Z / X)"
                                            : "MIDI: " + devs, juce::dontSendNotification);
         midiStatus.setColour (juce::Label::textColourId, devs.isEmpty() ? textDim : cyan);
     }
@@ -608,7 +650,7 @@ void NeonForgeEditor::timerCallback()
 }
 
 //==============================================================================
-void NeonForgeEditor::paint (juce::Graphics& g)
+void NeonForgeView::paint (juce::Graphics& g)
 {
     // Hintergrund mit Lichtflecken und Glasflaechen (zwischengespeichert)
     glass.draw (g, getWidth(), getHeight(), [this] (juce::Graphics& ig)
@@ -683,14 +725,14 @@ void NeonForgeEditor::paint (juce::Graphics& g)
     }
 }
 
-float NeonForgeEditor::lightOf (const Panel& p) const
+float NeonForgeView::lightOf (const Panel& p) const
 {
     if (p.title.startsWith ("ARP")) return arpFlash;
     if (p.title.startsWith ("TRANCE")) return gateFlash;
     return glow;
 }
 
-void NeonForgeEditor::repaintLights()
+void NeonForgeView::repaintLights()
 {
     repaint (16, 12, 210, 60);                                    // Logo
     if (activePage != 0) return;                                  // Unterseiten decken die Felder ab
@@ -701,7 +743,7 @@ void NeonForgeEditor::repaintLights()
     }
 }
 
-void NeonForgeEditor::updateLights()
+void NeonForgeView::updateLights()
 {
     const float target = juce::jlimit (0.0f, 1.0f, proc.outputLevel.load() * 2.2f);
     glow = target > glow ? glow + (target - glow) * 0.6f : glow * 0.90f;
@@ -716,7 +758,7 @@ void NeonForgeEditor::updateLights()
     lightsOn = on;
 }
 
-void NeonForgeEditor::resized()
+void NeonForgeView::resized()
 {
     panels.clear();
     glass.invalidate();
@@ -750,7 +792,9 @@ void NeonForgeEditor::resized()
     nextButton.setBounds (presetArea.removeFromRight (32));
     presetButton.setBounds (presetArea.reduced (6, 0));
     diceButton.setBounds (222, 14, 92, 24);
-    undoButton.setBounds (222, 44, 92, 24);
+    undoButton.setBounds (222, 44, 45, 24);
+    redoButton.setBounds (269, 44, 45, 24);
+    sizeButton.setBounds (166, 52, 48, 17);
     combos["voiceMode"]->setBounds (712, 11, 118, 24);
     toggles["arpOn"]->setBounds (842, 10, 74, 26);
     toggles["gateOn"]->setBounds (922, 10, 74, 26);
@@ -825,7 +869,8 @@ void NeonForgeEditor::resized()
         knobs["arpSwing"]->setBounds (kx + 74, y + 4, 70, 82);
         toggles["arpLatch"]->setBounds (kx + 156, y + 10, 90, 24);
         combos["arpVel"]->setBounds (kx + 156, y + 52, 120, 22);
-        combos["chordMode"]->setBounds (x + w - 172, y + 32, 160, 24);
+        combos["chordMode"]->setBounds (x + w - 172, y + 11, 160, 22);
+        combos["arpStart"]->setBounds (x + w - 172, y + 52, 160, 22);
     }
 
     // --- row 4: trance gate + FX
@@ -848,4 +893,79 @@ void NeonForgeEditor::resized()
         placeRow ({ x + 8, y + 40, w - 16, h - 50 },
                   { "distDrive", "distMix", "chorusMix", "dlyFb", "dlyMix", "revSize", "revMix" });
     }
+}
+
+//==============================================================================
+NeonForgeEditor::NeonForgeEditor (NeonForgeProcessor& p)
+    : AudioProcessorEditor (&p), view (p), proc (p)
+{
+    setLookAndFeel (&view.getLookAndFeel());
+    addAndMakeVisible (view);
+    const int w = view.getWidth(), h = view.getHeight();
+   #ifdef __EMSCRIPTEN__
+    view.sizeButton.setVisible (false);               // die Seite passt die Groesse selbst an
+    setSize (w, h);
+   #else
+    view.sizeButton.onClick = [this] { showSizeMenu(); };
+    setResizable (true, true);
+    getConstrainer()->setFixedAspectRatio ((double) w / (double) h);
+    setResizeLimits (juce::roundToInt ((float) w * minScale), juce::roundToInt ((float) h * minScale),
+                     juce::roundToInt ((float) w * maxScale), juce::roundToInt ((float) h * maxScale));
+    setScale (juce::jmin (proc.loadUiScale(), largestScale()));
+   #endif
+    openedAt = scale();
+    ready = true;
+}
+
+void NeonForgeEditor::save()
+{
+    // Hosts setzen die Groesse beim Oeffnen selbst noch einmal; auf einem kleinen Bildschirm wuerde das die gewaehlte Groesse ueberschreiben
+    if (std::abs (scale() - openedAt) < 0.01f) return;
+    openedAt = scale();
+    proc.saveUiScale (openedAt);
+}
+
+NeonForgeEditor::~NeonForgeEditor()
+{
+    if (isTimerRunning()) { stopTimer(); save(); }
+    setLookAndFeel (nullptr);
+}
+
+float NeonForgeEditor::largestScale() const
+{
+    const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+    if (display == nullptr) return maxScale;
+    const auto area = display->userArea;                                // Platz fuer Titelleiste und Rahmen des Hosts lassen
+    return juce::jlimit (minScale, maxScale, juce::jmin ((float) area.getWidth() * 0.98f / (float) view.getWidth(),
+                                                         ((float) area.getHeight() - 70.0f) / (float) view.getHeight()));
+}
+
+void NeonForgeEditor::setScale (float s)
+{
+    s = juce::jlimit (minScale, maxScale, s);
+    setSize (juce::roundToInt ((float) view.getWidth() * s), juce::roundToInt ((float) view.getHeight() * s));
+}
+
+void NeonForgeEditor::resized()
+{
+    const float s = scale();
+    view.setTransform (juce::AffineTransform::scale (s, (float) getHeight() / (float) view.getHeight()));
+    view.sizeButton.setButtonText (juce::String (juce::roundToInt (s * 100.0f)) + " %");
+    if (ready) startTimer (500);
+}
+
+void NeonForgeEditor::timerCallback()
+{
+    stopTimer();
+    save();
+}
+
+void NeonForgeEditor::showSizeMenu()
+{
+    juce::PopupMenu m;
+    const int now = juce::roundToInt (scale() * 100.0f);
+    for (int percent : { 50, 75, 100, 125, 150, 175, 200, 250 })
+        m.addItem (percent, juce::String (percent) + " %", (float) percent * 0.01f <= largestScale() + 0.005f, percent == now);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (view.sizeButton),
+                     [safe = juce::Component::SafePointer<NeonForgeEditor> (this)] (int r) { if (safe != nullptr && r > 0) safe->setScale ((float) r * 0.01f); });
 }
