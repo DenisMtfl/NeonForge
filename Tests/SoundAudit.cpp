@@ -110,6 +110,32 @@ int main (int argc, char** argv)
                     }
                     printf ("B %-34s %3d Samples, %d Noten: %5.2f %%\n", p.getProgramName (i).toRawUTF8(), size, notes, best / 20.0);
                 }
+    if (mode == "beat")         // fertige Beats allein und zusammen mit einem Bass samt Pump; Linien auf Knackser; Ziel fuer den Beat etwa -14 LUFS
+    {
+        for (int i = 0; i < (int) groove::beats().size(); ++i)
+        {
+            p.loadBeat (i); set (p, "beatOn", 1); set (p, "seqOn", 0); set (p, "pumpAmt", 0); p.setCurrentProgram (0);
+            const auto a = measure (play (p, {}, 4.0), 4, {});
+            for (int k = 0; k < p.getNumPrograms(); ++k) if (juce::String (getFactoryPresets()[(size_t) k].name) == "Acid Screamer") p.setCurrentProgram (k);
+            p.loadLine (i % (int) groove::lines().size()); set (p, "seqOn", 1); set (p, "seqPlay", 1); set (p, "pumpAmt", .7f);
+            const auto b = measure (play (p, {}, 4.0), 4, {});
+            printf ("G %-20s Beat lufs %5.1f peak %.2f | mit Linie und Pump lufs %5.1f peak %.2f%s\n", groove::beats()[(size_t) i].name, a.lufs, a.peak, b.lufs, b.peak, a.bad || b.bad ? " NAN" : "");
+        }
+        p.loadBeat (0);
+        for (int k = 0; k < 8; ++k)
+        {
+            set (p, "seqOn", 0); set (p, "pumpAmt", 0); set (p, "beatKit", (float) k); const auto a = measure (play (p, {}, 4.0), 4, {});
+            printf ("K %-20s lufs %5.1f peak %.2f\n", drum::kitNames()[k + 1].toRawUTF8(), a.lufs, a.peak);
+        }
+        set (p, "beatOn", 0); set (p, "grooveSwing", 0); p.setCurrentProgram (0);
+        for (auto id : { "revMix", "drift", "velCut" }) set (p, id, 0); set (p, "osc1Wave", 3); set (p, "osc1Voices", 1); set (p, "ampS", 1);
+        for (int k = 0; k < (int) groove::lines().size(); ++k)
+        {
+            p.loadLine (k); set (p, "seqOn", 1); set (p, "seqPlay", 1); std::vector<double> on; for (int s = 0; s < 32; ++s) { on.push_back (s * .125); on.push_back (s * .125 + .125 * .55); }
+            const auto a = measure (play (p, {}, 4.0), 4, on); printf ("L %-20s Knackser %d ab %.3f\n", groove::lines()[(size_t) k].name, a.clicks, a.clickAt);
+        }
+        set (p, "seqOn", 0); set (p, "pumpAmt", 1); const auto q = measure (play (p, { { .05, 57, .8f } }, 4.0), 4, { .05 }); printf ("P Pump Knackser %d ab %.3f\n", q.clicks, q.clickAt);
+    }
     if (mode == "still")        // sind die Spruenge Teil der Wellenform (bleiben ohne Matrix) oder Regelrauschen?
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {

@@ -11,6 +11,9 @@ namespace groove
 constexpr int numTracks = 8, numSteps = 16;
 constexpr double stepBeats = 0.25;                              // ein Beat-Schritt ist 1/16
 
+// gleicht die Kits auf etwa -14 LUFS ab (NeonForgeSoundAudit beat), so uebersteuert der Beat neben dem Synth nicht
+constexpr std::array<float, 8> kitTrim { 1.0f, 1.12f, 0.76f, 1.07f, 0.65f, 1.4f, 0.79f, 0.93f };
+
 struct Track { const char* name; int pad; };
 inline const std::array<Track, numTracks>& tracks()
 {

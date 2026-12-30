@@ -178,6 +178,7 @@ class MidiButton : public juce::TextButton
 public:
     MidiButton (juce::String fileName, std::function<juce::File (const juce::File&)> writer) : juce::TextButton ("MIDI"), name (std::move (fileName)), write (std::move (writer))
     {
+       #ifndef __EMSCRIPTEN__                           // im Browser gibt es weder Dateidialog noch Ziehen in andere Programme
         setTooltip ("Drag this into your DAW, or click to save a MIDI file");
         onClick = [this]
         {
@@ -188,7 +189,9 @@ public:
                                   [safe, this] (const juce::FileChooser& c)
                                   { if (safe != nullptr && c.getResult() != juce::File()) write (c.getResult().withFileExtension ("mid")); });
         };
+       #endif
     }
+   #ifndef __EMSCRIPTEN__
     void mouseDown (const juce::MouseEvent& e) override { dragged = false; juce::TextButton::mouseDown (e); }
     void mouseDrag (const juce::MouseEvent& e) override
     {
@@ -197,6 +200,7 @@ public:
         const auto f = write (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("NeonForge").getChildFile (name));
         if (f.existsAsFile()) juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
     }
+   #endif
 private:
     juce::String name; std::function<juce::File (const juce::File&)> write; std::unique_ptr<juce::FileChooser> chooser; bool dragged = false;
 };

@@ -112,7 +112,7 @@ void NeonLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
 void NeonLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider& s)
 {
     const auto accent = s.findColour (juce::Slider::trackColourId);
-    const float cy = (float) y + (float) h * 0.5f, mid = (float) x + (float) w * 0.5f;
+    const float cy = (float) y + (float) h * 0.5f, mid = s.getMinimum() < 0.0 ? (float) x + (float) w * 0.5f : (float) x;      // Pegel fuellen sich von links
     g.setColour (outline);
     g.fillRoundedRectangle ((float) x, cy - 2.5f, (float) w, 5.0f, 2.5f);
     g.fillRect (mid - 0.5f, cy - 6.0f, 1.0f, 12.0f);

@@ -33,6 +33,13 @@ NeonForge was developed for the most part by Claude, mainly Claude Opus, Anthrop
 - Trance gate with 16 clickable steps
 - Drum machine with 8 kits and 24 synthesized sounds
 
+**Groove**
+- Beat sequencer with 8 drum tracks, accents, swing and 16 ready-made beats. It plays alongside the synth and keeps running while you switch presets
+- Bass line sequencer with 16 steps, accents, slides and 10 ready-made lines. It follows the key you hold or runs by itself
+- Pump: ducks the synth in time or with every kick of the beat, like a sidechain compressor. The beat is not affected
+- RANDOM creates a new beat or line
+- MIDI: drag the beat or the line into your DAW, or click to save it as a file
+
 **Effects**
 - Distortion, bitcrusher, chorus, phaser, 3-band EQ, compressor, tempo-synced ping-pong delay, plate and hall reverb, output limiter
 
@@ -61,6 +68,11 @@ The pads start at C2. You can also pick a single drum sound and play it at diffe
 ### Modulation matrix
 
 ![Modulation matrix](docs/screenshots/matrix.jpg)
+
+### Groove
+GROOVE in the header opens the beat, the line and the pump. In a DAW both sequencers follow the song: the beat runs while the song plays. In the standalone app and the browser, PLAY starts them right away.
+
+Click a step to turn it on, click again to accent it, and once more to clear it. In the line, drag a note up or down to change its pitch and click it to remove it.
 
 ### More controls
 MORE + opens oscillator modulation, the equalizer and additional effect settings.

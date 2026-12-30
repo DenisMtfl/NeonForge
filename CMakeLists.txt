@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(NeonForge VERSION 1.1.0)
+project(NeonForge VERSION 1.2.0)
 
 # Windows: Laufzeitbibliothek einbauen, damit niemand das Visual-C++-Paket braucht
 if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)

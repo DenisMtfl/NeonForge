@@ -742,7 +742,8 @@ void NeonForgeProcessor::processBeat (int n, double beat, double beatsPerSample,
     else { beatClock.stop(); currentBeatStep.store (-1); }
 
     const float level = p ("beatLevel");
-    if (! beatSounds) beatGain.setCurrentAndTargetValue (1.4f * level * level); else beatGain.setTargetValue (1.4f * level * level);
+    const float gain = 0.55f * level * level * groove::kitTrim[(size_t) juce::jlimit (0, 7, (int) p ("beatKit"))];
+    if (! beatSounds) beatGain.setCurrentAndTargetValue (gain); else beatGain.setTargetValue (gain);
     beatSounds = ! beatMidi.isEmpty() || beatDrums.active();
     if (! beatSounds) return;
 

@@ -210,6 +210,17 @@ int main (int argc, char** argv)
         juce::AudioBuffer<float> b (2, 480); float lo = 9, hi = 0; for (int i = 0; i < 50; ++i) { juce::MidiBuffer m; p.processBlock (b, m); const float r = b.getRMSLevel (0, 0, 480); lo = juce::jmin (lo, r); hi = juce::jmax (hi, r); }
         check (hi > .02f && lo < .1f * hi, "Pump senkt den Synth im Takt ab"); set (p, "pumpAmt", 0); p.reset();
         const auto f = p.exportBeat (out.getChildFile ("beat.mid")); juce::FileInputStream in (f); juce::MidiFile mf; check (f.existsAsFile() && mf.readFrom (in) && mf.getNumTracks() == 1, "MIDI-Export");
+        {   // die Seite im ganzen Fenster, geoeffnet ueber den Knopf im Kopf
+            std::unique_ptr<NeonForgeEditor> ed (dynamic_cast<NeonForgeEditor*> (p.createEditor())); bool open = false;
+            for (auto* c : ed->view.getChildren()) if (auto* b = dynamic_cast<juce::ToggleButton*> (c); b && b->getButtonText() == "GROOVE") b->onClick();
+            for (auto* c : ed->view.getChildren()) if (dynamic_cast<GroovePage*> (c) && c->isVisible()) open = true;
+            check (open, "Seite GROOVE oeffnet sich"); p.loadBeat (0); p.loadLine (0); p.undo(); p.undo(); p.redo(); p.redo(); check ((int) get (p, "seqSlide") == groove::maskOf (groove::lines()[0].slide, false), "Rueckgaengig und Wiederholen fuer Muster");
+            juce::File big = out.getChildFile ("Groove-Fenster.png"); big.deleteFile(); juce::FileOutputStream o2 (big); juce::PNGImageFormat().writeImageToStream (ed->view.createComponentSnapshot (ed->view.getLocalBounds()), o2);
+        }
+        // eigenes Preset ohne Beat laesst den laufenden Beat in Ruhe, eines mit Beat bringt seinen mit
+        set (p, "beatOn", 0); p.saveUserPreset ("ohne"); set (p, "beatOn", 1); p.loadBeat (3); p.saveUserPreset ("mit"); p.loadBeat (5);
+        p.loadUserPreset (p.userPresetFile ("ohne")); check (get (p, "beatOn") > .5f && (int) get (p, "beatKit") == 2, "Beat bleibt bei eigenem Preset ohne Beat");
+        p.loadUserPreset (p.userPresetFile ("mit")); check ((int) get (p, "beatKit") == groove::beats()[3].kit - 1, "eigenes Preset bringt seinen Beat mit"); set (p, "beatOn", 0);
         GroovePage g (p); g.setSize (1076, 600); NeonLookAndFeel lnf; g.setLookAndFeel (&lnf); g.refresh();
         juce::File png = out.getChildFile ("Groove.png"); png.deleteFile(); juce::FileOutputStream os (png); juce::PNGImageFormat().writeImageToStream (g.createComponentSnapshot (g.getLocalBounds()), os); g.setLookAndFeel (nullptr);
     }
