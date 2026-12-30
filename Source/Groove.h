@@ -1,0 +1,186 @@
+#pragma once
+
+#include "DrumEngine.h"
+#include <array>
+#include <cmath>
+
+// Beat-Sequencer, Melodie-Sequencer und Pump: Muster, Taktgeber und Ausgabe als MIDI-Datei.
+// Die Muster liegen als Bitmasken in Parametern (Bit 0 = erster Schritt), so gehoeren sie zu Projekt, Preset und Rueckgaengig.
+namespace groove
+{
+constexpr int numTracks = 8, numSteps = 16;
+constexpr double stepBeats = 0.25;                              // ein Beat-Schritt ist 1/16
+
+struct Track { const char* name; int pad; };
+inline const std::array<Track, numTracks>& tracks()
+{
+    static const std::array<Track, numTracks> t {{ { "KICK", 0 }, { "CLAP", 3 }, { "SNARE", 2 }, { "HAT", 6 }, { "OPEN HAT", 10 }, { "RIDE", 15 }, { "RIM", 1 }, { "CONGA", 22 } }};
+    return t;
+}
+inline const juce::String& trackId (const char* what, int t)     // "beatOn0".., einmal gebaut
+{
+    static const auto make = [] (const char* w) { std::array<juce::String, numTracks> a; for (int i = 0; i < numTracks; ++i) a[(size_t) i] = w + juce::String (i); return a; };
+    static const auto hit = make ("beatHit"), acc = make ("beatAcc"), lev = make ("beatLv");
+    return (what[4] == 'H' ? hit : what[4] == 'A' ? acc : lev)[(size_t) t];
+}
+
+inline int maskOf (const char* s, bool accents)                  // x = Schlag, X = betont
+{
+    int m = 0;
+    for (int i = 0; i < numSteps && s[i] != 0; ++i) if (s[i] == 'X' || (! accents && s[i] == 'x')) m |= 1 << i;
+    return m;
+}
+
+struct Beat { const char* name; int kit; float swing; std::array<const char*, numTracks> rows; };
+inline const std::vector<Beat>& beats()
+{
+    static constexpr const char* o = "................";
+    static const std::vector<Beat> b {
+        //                                     Kick                Clap                Snare               Hat                 Open Hat            Ride                Rim                 Conga
+        { "House Classic",     4, .08f, {{ "X...X...X...X...", "....X.......X...", o,                  "x.x.x.x.x.x.x.x.", "..X...X...X...X.", o,                  o,                  "......x..x......" }} },
+        { "Deep House",        4, .18f, {{ "X...X...X...X...", "....x.......x...", o,                  "x..xx..xx..xx.xx", "..X...X...X...X.", o,                  "...x..x....x....", "..x....x..x....x" }} },
+        { "Tech House",        1, .12f, {{ "X...X...X...X...", "....X.......X..x", o,                  "xxXxxxXxxxXxxxXx", "..x...x...x...x.", o,                  "x..x..x...x..x..", "...x..X...x..Xx." }} },
+        { "Garage Shuffle",    4, .30f, {{ "X.....x...X.....", "....X.......X...", "...............x", "x.xxx.xxx.xxx.xx", "..x.......x...x.", o,                  ".......x.x....x.", o                  }} },
+        { "Techno Drive",      3, 0,    {{ "X...X...X...X...", "............X...", o,                  "xxxxxxxxxxxxxxxx", "..X...X...X...X.", o,                  "...x.....x...x..", o                  }} },
+        { "Warehouse",         3, 0,    {{ "X...X...X...X...", o,                  o,                  "..x...x...x...x.", o,                  "X.x.X.x.X.x.X.x.", "x..x..x..x..x...", ".......x.......X" }} },
+        { "Peak Time",         1, 0,    {{ "X...X...X...X...", "....X.......X...", "..............xx", "xxxxxxxxxxxxxxxx", "..X...X...X...X.", "x.x.x.x.x.x.x.x.", o,                  o                  }} },
+        { "Minimal Click",     6, .14f, {{ "X...X...X...X...", "....x.......x...", o,                  "..x...x..xx...x.", "..............x.", o,                  "x..x...x..x.x...", "....x..x......x." }} },
+        { "Hard Techno",       5, 0,    {{ "X..xX..xX..xX.xx", "....X.......X...", o,                  "..X...X...X...X.", "..x...x...x...x.", "x...x...x...x...", ".xx..x...xx..x..", o                  }} },
+        { "Rave Breaks",       7, .06f, {{ "X..x..x...X..x..", o,                  "....X..x.x..X..x", "x.x.x.x.x.x.x.x.", "..........X.....", "X...X...X...X...", o,                  o                  }} },
+        { "Electro",           2, 0,    {{ "X..x..X...x..x..", "....X.......X...", o,                  "x.xxx.xxx.xxx.xx", "......x.......x.", o,                  "..x....x..x....x", o                  }} },
+        { "Trap Half-Time",    2, 0,    {{ "X......x..X.....", "........X.......", o,                  "x.x.xxx.x.x.xxxx", "......x.......x.", o,                  "...x............", o                  }} },
+        { "Lo-Fi House",       8, .22f, {{ "X...X...X...X...", "....x.......x...", ".......x.......x", "x.x.x.x.x.x.x.x.", "..X...X...X...X.", o,                  o,                  "x..x..x...x..x.." }} },
+        { "Trance Offbeat",    1, 0,    {{ "X...X...X...X...", "....X.......X...", o,                  "x.xxx.xxx.xxx.xx", "..X...X...X...X.", "..x...x...x...x.", o,                  o                  }} },
+        { "Tribal",            4, .16f, {{ "X...X...X...X...", o,                  o,                  "..x...x...x...x.", "..............X.", o,                  "x..x..x.x..x..x.", "x.xX..x.xxX..xx." }} },
+        { "Four to the Floor", 1, 0,    {{ "X...X...X...X...", o,                  o,                  o,                  o,                  o,                  o,                  o                  }} },
+    };
+    return b;
+}
+
+// Basslinie: Halbtoene gegen den Grundton, dazu Schritte, Betonung und Slide
+struct Line { const char* name; const char *on, *slide; std::array<int, numSteps> note; };
+inline const std::vector<Line>& lines()
+{
+    static const std::vector<Line> l {
+        { "Acid One",       "Xxx.xXx.xx.xX.xx", ".x...x...x..x..x", { 0, 0, 12, 0, 0, 3, 0, 0, 0, 12, 0, 10, 0, 0, 7, 12 } },
+        { "Acid Climb",     "Xx.xXx.xXx.xXxxx", ".x...x...x...x.x", { 0, 12, 0, 0, 1, 13, 0, 0, 3, 15, 0, 3, 7, 12, 10, 1 } },
+        { "Rolling Techno", ".xxx.xxX.xxx.xxX", "................", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+        { "Offbeat House",  "..X...X...X...X.", "................", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 5, 0 } },
+        { "Deep Groove",    "X..x..x.X..x..xx", ".......x.......x", { 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 10, 0, 0, 12, 10 } },
+        { "Tech Bounce",    "X.xx.xX..xx.X.x.", "................", { 0, 0, 0, 12, 0, 0, 3, 0, 0, 0, 12, 0, -2, 0, 0, 0 } },
+        { "Octave Jump",    "x.X.x.X.x.X.x.X.", "................", { 0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0 } },
+        { "Dark Pulse",     "Xxx.xx.xXxx.x.xx", "................", { 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, -2, 0, 1, 0 } },
+        { "Rave Stab",      "X..X..X...X..X..", "................", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 5, 0, 0 } },
+        { "Melodic Eight",  "X.x.x.x.X.x.x.x.", "................", { 0, 0, 7, 0, 12, 0, 15, 0, 14, 0, 12, 0, 7, 0, 10, 0 } },
+    };
+    return l;
+}
+
+//==============================================================================
+// Beginn eines Schritts in Schritten; Swing verschiebt jeden zweiten nach hinten
+inline double onsetOf (juce::int64 step, double swing) { return (double) step + ((step & 1) != 0 ? swing : 0.0); }
+inline int wrap (juce::int64 step, int length)         { const auto m = (int) (step % length); return m < 0 ? m + length : m; }
+
+// Liefert je Block alle faelligen Schritte. Ein Schritt faellt nie doppelt und nie aus, auch wenn der Host seine Position rundet;
+// nach einem Sprung (Schleife, neue Songstelle) geht es dort weiter.
+struct Clock
+{
+    double expected = 0.0; juce::int64 next = 0; bool running = false;
+    void stop() { running = false; }
+
+    template <typename Fire>
+    void block (double beat, double beatsPerSample, int n, double beatsPerStep, double swing, Fire&& fire)
+    {
+        if (! running || std::abs (beat - expected) > 0.01) locate (beat, beatsPerStep, swing);
+        running = true;
+        const double end = beat + beatsPerSample * n;
+        while (onsetOf (next, swing) * beatsPerStep < end - beatsPerSample * 0.5)
+        {
+            const int at = juce::jlimit (0, n - 1, (int) std::floor ((onsetOf (next, swing) * beatsPerStep - beat) / beatsPerSample + 0.5));
+            fire (at, next); ++next;
+        }
+        expected = end;
+    }
+    void locate (double beat, double beatsPerStep, double swing)
+    {
+        next = (juce::int64) std::floor (beat / beatsPerStep) - 1;
+        while (onsetOf (next, swing) * beatsPerStep < beat - 0.002) ++next;
+    }
+};
+
+//==============================================================================
+struct NoteEvent { double beat, length; int note; float velocity; };
+
+// MIDI-Datei zum Ziehen in die DAW: ein Takt (oder die Laenge der Linie), 960 Ticks je Viertel
+inline juce::File writeMidi (const juce::File& file, const juce::String& name, const std::vector<NoteEvent>& notes, double beatsLong, double bpm)
+{
+    juce::MidiMessageSequence s; constexpr double ppq = 960.0;
+    s.addEvent (juce::MidiMessage::textMetaEvent (3, name));
+    s.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4));
+    s.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / bpm)));
+    for (const auto& e : notes)
+    {
+        s.addEvent (juce::MidiMessage::noteOn (1, e.note, e.velocity), std::round (e.beat * ppq));
+        s.addEvent (juce::MidiMessage::noteOff (1, e.note), std::round (juce::jmin (e.beat + e.length, beatsLong) * ppq));
+    }
+    s.sort(); s.updateMatchedPairs();
+    s.addEvent (juce::MidiMessage::endOfTrack(), beatsLong * ppq);
+    juce::MidiFile m; m.setTicksPerQuarterNote ((int) ppq); m.addTrack (s);
+    file.getParentDirectory().createDirectory(); file.deleteFile();
+    juce::FileOutputStream out (file);
+    return out.openedOk() && m.writeTo (out, 0) ? file : juce::File();
+}
+
+//==============================================================================
+inline void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& l)
+{
+    using namespace juce;
+    auto F = [&] (const String& id, const String& name, NormalisableRange<float> r, float def)
+    { l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 2 }, name, r, def)); };
+    auto B = [&] (const char* id, const char* name) { l.add (std::make_unique<AudioParameterBool> (ParameterID { id, 2 }, name, false)); };
+    auto Ch = [&] (const char* id, const char* name, const StringArray& c, int def) { l.add (std::make_unique<AudioParameterChoice> (ParameterID { id, 2 }, name, c, def)); };
+    // Muster gehoeren zum Projekt, sollen aber die Automationsliste der DAW nicht fuellen
+    auto I = [&] (const String& id, const String& name, int lo, int hi, int def)
+    { l.add (std::make_unique<AudioParameterInt> (ParameterID { id, 2 }, name, lo, hi, def, AudioParameterIntAttributes().withAutomatable (false))); };
+    const NormalisableRange<float> unit { 0.0f, 1.0f };
+
+    B ("beatOn", "Beat On");
+    auto kits = drum::kitNames(); kits.remove (0);
+    Ch ("beatKit", "Beat Kit", kits, beats()[0].kit - 1);
+    F ("beatLevel", "Beat Level", unit, 0.7f);
+    F ("beatDecay", "Beat Decay", unit, 0.5f);
+    F ("beatTone",  "Beat Tone",  unit, 0.5f);
+    F ("beatDrive", "Beat Drive", unit, 0.0f);
+    F ("grooveSwing", "Groove Swing", { 0.0f, 0.5f }, beats()[0].swing);
+    for (int t = 0; t < numTracks; ++t)
+    {
+        const String name = String ("Beat ") + tracks()[(size_t) t].name;
+        I (trackId ("beatHit", t), name + " Steps",   0, 65535, maskOf (beats()[0].rows[(size_t) t], false));
+        I (trackId ("beatAcc", t), name + " Accents", 0, 65535, maskOf (beats()[0].rows[(size_t) t], true));
+        F (trackId ("beatLv", t),  name + " Level", unit, 0.8f);
+    }
+
+    B ("seqOn", "Sequencer On");
+    Ch ("seqPlay", "Sequencer Play", { "Hold a key", "Always run" }, 0);
+    Ch ("seqRate", "Sequencer Rate", { "1/16", "1/8", "1/32", "1/8 T", "1/16 T", "1/4" }, 0);
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { "seqRoot", 2 }, "Sequencer Root", 24, 72, 36,
+           AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return MidiMessage::getMidiNoteName (v, true, true, 4); })));
+    F ("seqGate", "Sequencer Gate", { 0.1f, 1.0f }, 0.55f);
+    I ("seqLen", "Sequencer Steps", 1, numSteps, numSteps);
+    I ("seqHit",   "Sequencer Notes",   0, 65535, maskOf (lines()[0].on, false));
+    I ("seqAcc",   "Sequencer Accents", 0, 65535, maskOf (lines()[0].on, true));
+    I ("seqSlide", "Sequencer Slides",  0, 65535, maskOf (lines()[0].slide, false));
+    for (int i = 0; i < numSteps; ++i) I ("seqNote" + String (i), "Sequencer Note " + String (i + 1), -12, 24, lines()[0].note[(size_t) i]);
+
+    F ("pumpAmt",  "Pump Amount", unit, 0.0f);
+    F ("pumpLen",  "Pump Length", { 0.2f, 1.0f }, 0.75f);
+    Ch ("pumpRate", "Pump Rate", { "1/4", "1/8", "1/2", "Beat Kick" }, 0);
+}
+constexpr double seqBeats[] { 0.25, 0.5, 0.125, 1.0 / 3.0, 1.0 / 6.0, 1.0 };
+
+// Der Groove laeuft weiter, wenn man durch die Presets blaettert
+inline bool keepsOnPresetChange (const juce::String& id)
+{
+    return id.startsWith ("beat") || id.startsWith ("seq") || id.startsWith ("pump") || id.startsWith ("groove");
+}
+}

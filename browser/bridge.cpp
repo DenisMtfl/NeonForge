@@ -20,8 +20,8 @@ namespace
     std::unique_ptr<NeonForgeProcessor> proc;
     std::vector<float> values;                                    // Reglerstaende 0..1 in der Reihenfolge der Parameter
 
-    // Anzeige: Pegel, Gate-Schritt, Arp-Schritt, Schreibstelle, 24 Pad-Zaehler, danach das Oszilloskop
-    constexpr int meterHead = 4 + drum::numPads, meterSize = meterHead + NeonForgeProcessor::scopeSize;
+    // Anzeige: Pegel, Gate-Schritt, Arp-Schritt, Schreibstelle, 24 Pad-Zaehler, Beat-Schritt, Sequencer-Schritt, danach das Oszilloskop
+    constexpr int meterHead = 6 + drum::numPads, meterSize = meterHead + NeonForgeProcessor::scopeSize;
     std::array<float, (size_t) meterSize> meters {};
 
     //==============================================================================
@@ -104,6 +104,7 @@ EXPORT void nf_ui_meters_arrived()
     proc->currentGateStep.store ((int) meters[1]);
     proc->currentArpStep.store ((int) meters[2]);
     for (int i = 0; i < drum::numPads; ++i) proc->drums.hits[(size_t) i].store ((int) meters[(size_t) (4 + i)]);
+    proc->currentBeatStep.store ((int) meters[(size_t) (4 + drum::numPads)]); proc->currentSeqStep.store ((int) meters[(size_t) (5 + drum::numPads)]);
     std::copy (meters.begin() + meterHead, meters.end(), proc->scopeData.begin());
     proc->scopeWritePos.store ((int) meters[3]);
 }
@@ -151,6 +152,7 @@ EXPORT void nf_audio_collect()
     meters[0] = proc->outputLevel.load(); meters[1] = (float) proc->currentGateStep.load(); meters[2] = (float) proc->currentArpStep.load();
     meters[3] = (float) proc->scopeWritePos.load();
     for (int i = 0; i < drum::numPads; ++i) meters[(size_t) (4 + i)] = (float) proc->drums.hits[(size_t) i].load();
+    meters[(size_t) (4 + drum::numPads)] = (float) proc->currentBeatStep.load(); meters[(size_t) (5 + drum::numPads)] = (float) proc->currentSeqStep.load();
     std::copy (proc->scopeData.begin(), proc->scopeData.end(), meters.begin() + meterHead);
 }
 

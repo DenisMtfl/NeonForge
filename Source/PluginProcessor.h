@@ -3,7 +3,7 @@
 #include "SynthVoice.h"
 #include "HallReverb.h"
 #include "FxExtra.h"
-#include "DrumEngine.h"
+#include "Groove.h"
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -78,6 +78,8 @@ public:
     std::atomic<int> scopeWritePos { 0 };
     std::atomic<int> currentGateStep { -1 };
     std::atomic<int> currentArpStep { -1 };
+    std::atomic<int> currentBeatStep { -1 };
+    std::atomic<int> currentSeqStep { -1 };
 
     // tests: note-ons after chord + arp, as (sample since prepare, note, velocity 0..127)
     std::vector<std::array<int, 3>>* noteTap = nullptr;
@@ -85,6 +87,18 @@ public:
 
     drum::Engine drums;
     bool drumsOn() const { return p ("drumKit") > 0.5f; }
+
+    // --- Groove: Beat- und Melodie-Sequencer (Nachrichten-Thread)
+    void setGroove (const std::vector<std::pair<juce::String, float>>& values);      // ein Schritt fuer Rueckgaengig
+    void loadBeat (int index);
+    void randomBeat();
+    void clearBeat();
+    void loadLine (int index);
+    void randomLine();
+    void clearLine();
+    juce::File exportBeat (const juce::File& file) const;
+    juce::File exportLine (const juce::File& file) const;
+    std::atomic<double> currentBpm { 120.0 };
 
     // on-screen keyboard (shown in the standalone app)
     juce::MidiKeyboardState keyboardState;
@@ -168,6 +182,27 @@ private:
     juce::MidiBuffer drumOffs;
     int currentProgram = 0;
     double sr = 44100.0;
+
+    // Groove
+    struct GrooveParams { std::array<std::atomic<float>*, groove::numTracks> hit {}, acc {}, level {}; std::array<std::atomic<float>*, groove::numSteps> note {}; } grooveParams;
+    drum::Engine beatDrums;
+    drum::Settings beatSettings;
+    std::array<float, drum::numPads> beatPadGain {};
+    std::unique_ptr<juce::dsp::Oversampling<float>> beatOs;
+    juce::AudioBuffer<float> beatBuffer;
+    juce::MidiBuffer beatMidi, beatMidiUp;
+    juce::SmoothedValue<float> beatGain;
+    groove::Clock beatClock, seqClock;
+    bool beatWasOn = false, seqWasOn = false, beatSounds = false;
+    void processBeat (int numSamples, double beat, double beatsPerSample, bool running);
+    void processSeq (juce::MidiBuffer& midi, int numSamples, double beat, double beatsPerSample, bool grid);
+    void processPump (float* L, float* R, int numSamples, double beat, double beatsPerSample);
+    juce::Array<int> seqKeys;
+    int seqSounding = -1, seqOffIn = -1;         // klingende Note und Samples bis zum Loslassen (-1: gehalten bis zum naechsten Schritt)
+    double seqFreeBeat = 0.0;
+    double pumpBeats = 100.0;                    // Viertel seit dem letzten Anstoss
+    float pumpGain = 1.0f;
+    std::array<int, 64> kickAt {}; int kickCount = 0;
 
     // Arpeggiator
     juce::SortedSet<int> heldNotes;      // notes the arp plays (sorted)

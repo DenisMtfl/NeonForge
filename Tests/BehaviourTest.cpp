@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "PresetBrowser.h"
+#include "GroovePage.h"
 #include <cstdio>
 
 static constexpr double sr = 48000.0;
@@ -187,6 +188,30 @@ int main (int argc, char** argv)
         p.dataFolder.getChildFile ("Fenstergroesse.txt").replaceWithText ("kaputt"); check (p.loadUiScale() == 1.0f, "kaputte Datei schadet nicht");
         ed.reset();
         PresetBrowser br (p); br.setSize (1076, 600); NeonLookAndFeel lnf; br.setLookAndFeel (&lnf); shot (br, "Browser.png"); br.setLookAndFeel (nullptr);
+    }
+
+    // ---- 7b) Groove: Beat, Linie und Pump
+    {
+        for (const char* id : { "beatOn", "seqOn", "pumpAmt" }) set (p, id, 0);
+        p.loadBeat (15); set (p, "beatOn", 1); p.setCurrentProgram (5); p.reset(); p.prepareToPlay (sr, 480);
+        check (get (p, "beatOn") > .5f, "Beat laeuft beim Preset-Wechsel weiter");
+        const int before = p.drums.hits[0].load(); juce::ignoreUnused (before);
+        check (play (p, {}, 2.0, 0, 2.0) > .01, "Beat klingt ohne Taste"); set (p, "beatOn", 0);
+        for (int bs : { 32, 441, 1024 })
+        {
+            plain(); p.loadLine (2); set (p, "grooveSwing", 0); set (p, "seqRate", 0); set (p, "seqOn", 1); set (p, "seqPlay", 1); p.prepareToPlay (sr, bs);
+            Song song; p.setPlayHead (&song); std::vector<std::array<int, 3>> tap; p.noteTap = &tap; juce::AudioBuffer<float> b (2, bs);
+            for (int at = 0; at + bs <= 96000; at += bs) { song.ppq = at / 24000.0; juce::MidiBuffer m; p.processBlock (b, m); }
+            p.noteTap = nullptr; p.setPlayHead (nullptr); int off16 = 0; for (auto& t : tap) if (std::abs (t[0] - 6000 * juce::roundToInt (t[0] / 6000.0)) > 1) ++off16;
+            check (tap.size() == 12 && off16 == 0, "Linie im Raster, Puffer " + juce::String (bs) + ": " + juce::String ((int) tap.size()) + " Toene");
+        }
+        set (p, "seqOn", 0); check (play (p, {}, 1.0, .8, 1.0) < 1e-4, "Linie aus: nichts haengt");
+        plain(); p.prepareToPlay (sr, 480); set (p, "pumpAmt", 1); set (p, "pumpRate", 0); play (p, { { 0, on (69) } }, 1.0, .5, 1.0);
+        juce::AudioBuffer<float> b (2, 480); float lo = 9, hi = 0; for (int i = 0; i < 50; ++i) { juce::MidiBuffer m; p.processBlock (b, m); const float r = b.getRMSLevel (0, 0, 480); lo = juce::jmin (lo, r); hi = juce::jmax (hi, r); }
+        check (hi > .02f && lo < .1f * hi, "Pump senkt den Synth im Takt ab"); set (p, "pumpAmt", 0); p.reset();
+        const auto f = p.exportBeat (out.getChildFile ("beat.mid")); juce::FileInputStream in (f); juce::MidiFile mf; check (f.existsAsFile() && mf.readFrom (in) && mf.getNumTracks() == 1, "MIDI-Export");
+        GroovePage g (p); g.setSize (1076, 600); NeonLookAndFeel lnf; g.setLookAndFeel (&lnf); g.refresh();
+        juce::File png = out.getChildFile ("Groove.png"); png.deleteFile(); juce::FileOutputStream os (png); juce::PNGImageFormat().writeImageToStream (g.createComponentSnapshot (g.getLocalBounds()), os); g.setLookAndFeel (nullptr);
     }
 
     // ---- 8) das fertige VST3 wie in einem Host

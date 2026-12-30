@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "Presets.h"
 #include "ExtraPage.h"
+#include "GroovePage.h"
 #include "PresetBrowser.h"
 
 using namespace NeonColours;
@@ -371,6 +372,7 @@ NeonForgeView::NeonForgeView (NeonForgeProcessor& p)
     br->onClose = [this, br] { br->clearSearch(); showPage (proc.drumsOn() ? 4 : 0); };
     pages[2] = std::move (browser);
     pages[3] = std::make_unique<DrumPage> (proc);
+    pages[4] = std::make_unique<GroovePage> (proc);
 
     for (auto* b : { &presetButton, &prevButton, &nextButton, &undoButton, &redoButton, &diceButton, &sizeButton }) addAndMakeVisible (*b);
     presetButton.onClick = [this, br] { const bool open = activePage != 3; if (open) br->refresh(); else br->clearSearch(); showPage (open ? 3 : proc.drumsOn() ? 4 : 0); if (open && isShowing()) br->focusSearch(); };
@@ -495,14 +497,15 @@ NeonForgeView::NeonForgeView (NeonForgeProcessor& p)
     }
 
     for (auto& pg : pages) addChildComponent (*pg);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 4; ++i)
     {
-        pageButtons[i].setButtonText (i == 0 ? "MORE +" : i == 1 ? "MATRIX" : "DRUMS");
+        pageButtons[i].setButtonText (i == 0 ? "MORE +" : i == 1 ? "MATRIX" : i == 2 ? "DRUMS" : "GROOVE");
         pageButtons[i].setClickingTogglesState (false);
-        pageButtons[i].setColour (juce::ToggleButton::tickColourId, i == 2 ? magenta : violet);
+        pageButtons[i].setColour (juce::ToggleButton::tickColourId, i == 2 ? magenta : i == 3 ? cyan : violet);
         pageButtons[i].onClick = [this, i, br] { br->clearSearch(); showPage (activePage == buttonPage[i] ? 0 : buttonPage[i]); };
         addAndMakeVisible (pageButtons[i]);
     }
+    pageButtons[3].setTooltip ("Beat, bass line and pump");
     showPresetName();
 
     setSize (1100, 772 + (standalone ? keyboardHeight : 0));
@@ -553,8 +556,8 @@ juce::ToggleButton* NeonForgeView::addToggle (const juce::String& id, const juce
 void NeonForgeView::showPage (int page)
 {
     activePage = page;
-    for (int k = 0; k < 4; ++k) pages[k]->setVisible (page == k + 1);
-    for (int k = 0; k < 3; ++k) pageButtons[k].setToggleState (page == buttonPage[k], juce::dontSendNotification);
+    for (int k = 0; k < 5; ++k) pages[k]->setVisible (page == k + 1);
+    for (int k = 0; k < 4; ++k) pageButtons[k].setToggleState (page == buttonPage[k], juce::dontSendNotification);
     if (page > 0)
     {
         auto& pg = *pages[page - 1];
@@ -627,6 +630,8 @@ void NeonForgeView::timerCallback()
     dim ("osc1Pos", proc.apvts.getRawParameterValue ("osc1Wave")->load() > 3.5f);
     dim ("osc2Pos", proc.apvts.getRawParameterValue ("osc2Wave")->load() > 3.5f);
     dim ("lfoRate", proc.apvts.getRawParameterValue ("lfoSync")->load() < 0.5f);
+
+    toggles["arpOn"]->setAlpha (proc.apvts.getRawParameterValue ("seqOn")->load() > 0.5f ? 0.35f : 1.0f);      // der Sequencer ersetzt den Arp
 
     if (keyboard)
     {
@@ -798,9 +803,7 @@ void NeonForgeView::resized()
     combos["voiceMode"]->setBounds (712, 11, 118, 24);
     toggles["arpOn"]->setBounds (842, 10, 74, 26);
     toggles["gateOn"]->setBounds (922, 10, 74, 26);
-    pageButtons[0].setBounds (842, 42, 74, 26);
-    pageButtons[1].setBounds (922, 42, 74, 26);
-    pageButtons[2].setBounds (712, 42, 118, 26);
+    for (int i = 0; i < 4; ++i) pageButtons[std::array<size_t, 4> { 3, 2, 0, 1 }[(size_t) i]].setBounds (712 + i * 72, 42, 68, 26);
     for (auto& pg : pages) if (pg) pg->setBounds (m, 160, getWidth() - 2 * m, contentHeight - 160 - m);
 
     // --- scope
