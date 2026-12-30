@@ -92,7 +92,7 @@ These builds are not notarized by Apple. If macOS blocks them, allow them in **S
 
 1. Raise the version in `CMakeLists.txt`: `project(NeonForge VERSION x.y.z)`.
 2. Commit and push the change.
-3. Open **Actions > Release > Run workflow**, or push a matching tag such as `v1.1.0`.
+3. Open **Actions > Release > Run workflow**, or push a matching tag such as `v1.2.0`.
 
 GitHub then builds both versions and publishes the release.
 
