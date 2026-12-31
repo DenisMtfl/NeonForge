@@ -572,8 +572,8 @@ void NeonForgeView::showPage (int page)
         if (isShowing())    // weich einblenden und leicht hochgleiten, wie bei iOS
         {
             auto& anim = juce::Desktop::getInstance().getAnimator();
+            anim.cancelAnimation (&pg, true);        // erst ans Ziel, sonst rutscht die Seite bei schnellem Wechsel nach unten
             const auto target = pg.getBounds();
-            anim.cancelAnimation (&pg, false);
             pg.setAlpha (0.0f);
             pg.setBounds (target.translated (0, 18));
             anim.animateComponent (&pg, target, 1.0f, 240, false, 0.2, 1.6);

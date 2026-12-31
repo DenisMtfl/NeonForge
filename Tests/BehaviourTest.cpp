@@ -366,6 +366,16 @@ int main (int argc, char** argv)
         juce::File f = out.getChildFile ("Sound-Fenster.png"); f.deleteFile(); { juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (ed->view.createComponentSnapshot (ed->view.getLocalBounds()), os); }
         resetPads(); plain();
     }
+    {   // schnell zwischen den Seiten wechseln: danach liegt die Seite wieder genau an ihrem Platz
+        std::unique_ptr<NeonForgeEditor> ed (dynamic_cast<NeonForgeEditor*> (p.createEditor())); LivePage* page = nullptr;
+        for (auto* c : ed->view.getChildren()) if (auto* l = dynamic_cast<LivePage*> (c)) page = l;
+        const auto home = page != nullptr ? page->getBounds() : juce::Rectangle<int>();
+        ed->addToDesktop (0); ed->setVisible (true);
+        auto press = [&] (const char* name) { for (auto* c : ed->view.getChildren()) if (auto* b = dynamic_cast<juce::ToggleButton*> (c); b && b->getButtonText() == name) { b->onClick(); return; } };
+        for (int k = 0; k < 6; ++k) { press ("LIVE"); juce::MessageManager::getInstance()->runDispatchLoopUntil (30); press ("SOUND"); juce::MessageManager::getInstance()->runDispatchLoopUntil (30); }
+        press ("LIVE"); juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+        check (page != nullptr && ! home.isEmpty() && page->isVisible() && page->getBounds() == home, "Seite verrutscht bei schnellem Wechsel");
+    }
     {
         std::unique_ptr<NeonForgeEditor> ed (dynamic_cast<NeonForgeEditor*> (p.createEditor())); LivePage* page = nullptr;
         for (auto* c : ed->view.getChildren()) if (auto* b = dynamic_cast<juce::ToggleButton*> (c); b && b->getButtonText() == "LIVE") b->onClick();
