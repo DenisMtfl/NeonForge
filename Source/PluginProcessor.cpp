@@ -120,6 +120,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout NeonForgeProcessor::createLa
 
     extra::addParameters (l);      // extra controls (appended)
     groove::addParameters (l);     // beat, melody sequencer, pump
+    groove::addPatternParameters (l);
+    live::addParameters (l);
+    sound::addParameters (l);
+    drum::addPadParameters (l);
 
     return l;
 }
@@ -180,13 +184,25 @@ void NeonForgeProcessor::buildParamTable()
     {
         gateSteps[(size_t) i]  = apvts.getRawParameterValue ("gateStep" + juce::String (i));
         arpStepsOn[(size_t) i] = apvts.getRawParameterValue ("arpStep" + juce::String (i));
-        grooveParams.note[(size_t) i] = apvts.getRawParameterValue ("seqNote" + juce::String (i));
     }
     for (int t = 0; t < groove::numTracks; ++t)
     {
-        grooveParams.hit[(size_t) t]   = apvts.getRawParameterValue (groove::trackId ("beatHit", t));
-        grooveParams.acc[(size_t) t]   = apvts.getRawParameterValue (groove::trackId ("beatAcc", t));
         grooveParams.level[(size_t) t] = apvts.getRawParameterValue (groove::trackId ("beatLv", t));
+        grooveParams.mute[(size_t) t]  = apvts.getRawParameterValue (groove::trackId ("beatMute", t));
+    }
+    for (int i = 0; i < drum::numPads; ++i)
+        for (int v = 0; v < drum::numPadValues; ++v) padValues[(size_t) i][(size_t) v] = apvts.getRawParameterValue (drum::padId (v, i));
+    for (int k = 0; k < groove::numPatterns; ++k)
+    {
+        auto& g = grooveParams.pattern[(size_t) k];
+        for (int t = 0; t < groove::numTracks; ++t)
+        {
+            g.hit[(size_t) t] = apvts.getRawParameterValue (groove::trackId ("beatHit", t, k));
+            g.acc[(size_t) t] = apvts.getRawParameterValue (groove::trackId ("beatAcc", t, k));
+        }
+        for (int i = 0; i < groove::numSteps; ++i) g.note[(size_t) i] = apvts.getRawParameterValue (groove::trackId ("seqNote", i, k));
+        g.seqHit = apvts.getRawParameterValue (groove::patternId ("seqHit", k)); g.seqAcc = apvts.getRawParameterValue (groove::patternId ("seqAcc", k));
+        g.seqSlide = apvts.getRawParameterValue (groove::patternId ("seqSlide", k));
     }
 }
 
@@ -252,7 +268,8 @@ void NeonForgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     beatDrums.prepare (sampleRate * over);
     beatGain.reset (sampleRate, 0.02); beatGain.setCurrentAndTargetValue (0.0f);
     beatClock.stop(); seqClock.stop(); beatWasOn = seqWasOn = beatSounds = false;
-    seqKeys.clearQuick(); seqSounding = seqOffIn = -1; seqFreeBeat = 0.0; pumpBeats = 100.0; pumpGain = 1.0f; kickCount = 0;
+    soundFx.prepare (sampleRate); performer.prepare (sampleRate); tape.prepare (sampleRate);
+    seqKeys.clearQuick(); seqCount = 0; seqOffIn = rollIn = -1; seqFreeBeat = 0.0; pumpBeats = 100.0; pumpGain = 1.0f; kickCount = 0;
     prepareOversampling (juce::jmax (samplesPerBlock, 2048));
 
     for (int i = 0; i < synth.getNumVoices(); ++i)
@@ -295,7 +312,8 @@ void NeonForgeProcessor::reset()
     if (delayBuffer.getNumSamples() == 0) return;           // noch nicht vorbereitet
     synth.allNotesOff (0, false);
     drums.stopAll(); beatDrums.stopAll();
-    beatClock.stop(); seqClock.stop(); seqKeys.clearQuick(); seqSounding = seqOffIn = -1;
+    beatClock.stop(); seqClock.stop(); seqKeys.clearQuick(); seqCount = 0; seqOffIn = rollIn = -1;
+    soundFx.reset(); performer.reset(); tape.reset();
     arpReset(); arpSounding.clearQuick();
     std::fill (std::begin (chordCount), std::end (chordCount), 0); chordHeld = 0;
     legatoHeld.clearQuick(); legatoBase = legatoCurrent = -1;
@@ -429,7 +447,12 @@ void NeonForgeProcessor::updateParams (double bpm)
     for (int t = 0; t < groove::numTracks; ++t)
     { const float v = grooveParams.level[(size_t) t]->load() / 0.8f; beatPadGain[(size_t) groove::tracks()[(size_t) t].pad] = v * v; }
     beatSettings.padGain = beatPadGain.data();
+    beatSettings.pads = drumSettings.pads = &padValues;
+    beatSettings.echoSeconds = drumSettings.echoSeconds = drum::echoBeats[juce::jlimit (0, 5, (int) p ("padEchoTime"))] * 60.0 / bpm;
+    params.piano = { p ("pnoHammer"), p ("pnoRing"), p ("pnoBody"), p ("pnoMetal") };
+    soundSettings = { (int) p ("flt2Type"), (int) p ("fxRate"), p ("flt2Cut"), p ("flt2Reso"), p ("flt2Env"), p ("flt2Wob"), p ("flt2Mix"), p ("fxGrit"), p ("fxFlange"), p ("fxPan"), p ("fxAir"), p ("fxMono") };
 
+    liveSettings = { p ("liveFilter"), p ("liveReso"), p ("liveBuild"), (int) p ("liveRise"), (int) p ("liveRepeat"), p ("liveStop") > 0.5f };
     fxSettings = { p ("crush"), p ("phsMix"), p ("phsRate"), p ("eqLow"), p ("eqMid"), p ("eqHigh"), p ("comp"), p ("stWidth") };
 }
 
@@ -476,7 +499,7 @@ bool NeonForgeProcessor::arpSwitch (juce::MidiBuffer& midi, int numSamples, doub
 // Chord memory: every key plays the chosen chord on top of itself.
 void NeonForgeProcessor::processChord (juce::MidiBuffer& midi)
 {
-    const int mode = (int) p ("chordMode");
+    const int mode = seqMode == 2 ? 0 : (int) p ("chordMode");      // der Sequencer spielt schon Akkorde
     if (mode == 0 && chordHeld == 0)
         return;
 
@@ -725,21 +748,44 @@ void NeonForgeProcessor::processBeat (int n, double beat, double beatsPerSample,
 {
     if (n > osMax) prepareOversampling (n);
     beatMidi.clear(); kickCount = 0;
+    const float human = p ("beatHuman");
+    auto strike = [&] (int t, int at, float velocity)
+    {
+        if (t == 0 && kickCount < (int) kickAt.size()) kickAt[(size_t) kickCount++] = at;      // Pump folgt der Kick, auch wenn sie leise oder stumm ist
+        if (grooveParams.level[(size_t) t]->load() < 0.01f || grooveParams.mute[(size_t) t]->load() > 0.5f) return;
+        if (human > 0.001f) velocity *= 1.0f - 0.5f * human * random.nextFloat();
+        beatMidi.addEvent (juce::MidiMessage::noteOn (1, drum::firstNote + groove::tracks()[(size_t) t].pad, velocity), at);
+    };
+    auto rollBefore = [&] (int end)
+    {
+        if (rollIn < 0 || rollIn >= end) return;
+        for (int t = 0; t < groove::numTracks; ++t) if ((rollMask >> t & 1) != 0) strike (t, rollIn, 0.8f);
+        rollIn = -1;
+    };
     if (running)
-        beatClock.block (beat, beatsPerSample, n, groove::stepBeats, p ("grooveSwing"), [&] (int at, juce::int64 step)
+    {
+        const double swing = p ("grooveSwing");
+        if (! beatClock.running || std::abs (beat - beatClock.expected) > 0.01) rollIn = -1;             // Sprung im Song
+        beatClock.block (beat, beatsPerSample, n, groove::stepBeats, swing, [&] (int at, juce::int64 step)
         {
-            const int idx = groove::wrap (step, groove::numSteps), bit = 1 << idx;
-            currentBeatStep.store (idx);
+            rollBefore (at);
+            const int idx = groove::wrap (step, groove::numSteps); const auto& now = patternOf ((double) step * groove::stepBeats);
+            currentBeatStep.store (idx); currentPattern.store ((int) (&now - grooveParams.pattern.data()));
+            rollMask = 0;
             for (int t = 0; t < groove::numTracks; ++t)
             {
-                if (((int) grooveParams.hit[(size_t) t]->load() & bit) == 0) continue;
-                if (t == 0 && kickCount < (int) kickAt.size()) kickAt[(size_t) kickCount++] = at;      // Pump folgt der Kick, auch wenn sie leise gestellt ist
-                if (grooveParams.level[(size_t) t]->load() < 0.01f) continue;
-                const bool accent = ((int) grooveParams.acc[(size_t) t]->load() & bit) != 0;
-                beatMidi.addEvent (juce::MidiMessage::noteOn (1, drum::firstNote + groove::tracks()[(size_t) t].pad, accent ? 1.0f : 0.68f), at);
+                const int state = groove::stateOf ((int) now.hit[(size_t) t]->load(), (int) now.acc[(size_t) t]->load(), idx);
+                if (state == groove::stepOff) continue;
+                strike (t, at, state == groove::stepAccent ? 1.0f : 0.68f);
+                if (state == groove::stepRoll) rollMask |= 1 << t;
             }
+            rollIn = rollMask == 0 ? -1 : at + (int) (0.5 * (groove::onsetOf (step + 1, swing) - groove::onsetOf (step, swing)) * groove::stepBeats / beatsPerSample);
         });
-    else { beatClock.stop(); currentBeatStep.store (-1); }
+        rollBefore (n);
+        if (rollIn >= 0) rollIn -= n;
+    }
+    else { beatClock.stop(); rollIn = -1; currentBeatStep.store (-1); }
+    if (const int a = auditionPad.exchange (-1); a >= 0) beatMidi.addEvent (juce::MidiMessage::noteOn (1, drum::firstNote + a, 0.8f), 0);
 
     const float level = p ("beatLevel");
     const float gain = 0.55f * level * level * groove::kitTrim[(size_t) juce::jlimit (0, 7, (int) p ("beatKit"))];
@@ -764,6 +810,12 @@ void NeonForgeProcessor::processBeat (int n, double beat, double beatsPerSample,
     beatOs->processSamplesDown (out);
 }
 
+void NeonForgeProcessor::seqRelease (juce::MidiBuffer& midi, int pos)
+{
+    for (int k = 0; k < seqCount; ++k) midi.addEvent (juce::MidiMessage::noteOff (1, seqSounding[(size_t) k]), pos);
+    seqCount = 0; seqOffIn = -1;
+}
+
 // Melodie-Sequencer: spielt seine Linie zur gehaltenen Taste oder dauernd. Laeuft ein Takt, sitzt sie auf dessen Raster,
 // sonst beginnt sie mit der Taste. Ein Slide haelt den Ton davor, bis der neue da ist; daraus macht renderMono das Gleiten.
 void NeonForgeProcessor::processSeq (juce::MidiBuffer& midi, int n, double beat, double beatsPerSample, bool grid)
@@ -782,7 +834,7 @@ void NeonForgeProcessor::processSeq (juce::MidiBuffer& midi, int n, double beat,
     }
 
     auto& out = midiScratch; out.clear();
-    const int hits = (int) p ("seqHit"), accents = (int) p ("seqAcc"), slides = (int) p ("seqSlide"), length = juce::jlimit (1, groove::numSteps, (int) p ("seqLen"));
+    const int length = juce::jlimit (1, groove::numSteps, (int) p ("seqLen")), chord = (int) p ("seqChord");
     const double stepBeats = groove::seqBeats[juce::jlimit (0, (int) std::size (groove::seqBeats) - 1, (int) p ("seqRate"))], swing = p ("grooveSwing");
     const float gate = p ("seqGate");
     const bool always = p ("seqPlay") > 0.5f && grid;
@@ -792,23 +844,27 @@ void NeonForgeProcessor::processSeq (juce::MidiBuffer& midi, int n, double beat,
     seqClock.running = true;
 
     auto root = [&] { return ! seqKeys.isEmpty() ? seqKeys.getLast() : always ? (int) p ("seqRoot") : -1; };
-    auto release = [&] (int i) { if (seqSounding >= 0) out.addEvent (juce::MidiMessage::noteOff (1, seqSounding), i); seqSounding = seqOffIn = -1; };
+    auto release = [&] (int i) { seqRelease (out, i); };
     auto fire = [&] (juce::int64 step, int i)
     {
         const int r = root(), idx = groove::wrap (step, length), after = groove::wrap (step + 1, length);
+        const auto &now = patternOf ((double) step * stepBeats), &then = patternOf ((double) (step + 1) * stepBeats);
+        const int hits = (int) now.seqHit->load(), accents = (int) now.seqAcc->load(), slides = (int) now.seqSlide->load();
         if (r < 0) { release (i); currentSeqStep.store (-1); return; }
-        currentSeqStep.store (idx);
+        currentSeqStep.store (idx); currentPattern.store ((int) (&now - grooveParams.pattern.data()));
         if ((hits >> idx & 1) == 0) { if (seqOffIn < 0) release (i); return; }
-        const int note = juce::jlimit (0, 127, r + (int) grooveParams.note[(size_t) idx]->load());
-        const auto start = juce::MidiMessage::noteOn (1, note, (accents >> idx & 1) != 0 ? 1.0f : 0.72f);
-        if ((slides >> idx & 1) != 0 && seqSounding >= 0)
-        {
-            if (note != seqSounding) { out.addEvent (start, i); out.addEvent (juce::MidiMessage::noteOff (1, seqSounding), i); }
-        }
-        else { release (i); out.addEvent (start, i); }
-        seqSounding = note;
+        const int semi = (int) now.note[(size_t) idx]->load(); const float velocity = (accents >> idx & 1) != 0 ? 1.0f : 0.72f;
+        const bool slide = (slides >> idx & 1) != 0 && seqCount > 0;
+        std::array<int, 6> notes {}; int count = 1;
+        if (chord > 0) count = groove::chordNotes (r, semi, chord, notes); else notes[0] = juce::jlimit (0, 127, r + semi);
+        const bool same = count == seqCount && std::equal (notes.begin(), notes.begin() + count, seqSounding.begin());
+        auto start = [&] { for (int k = 0; k < count; ++k) out.addEvent (juce::MidiMessage::noteOn (1, notes[(size_t) k], velocity), i); };
+        if (! slide) { release (i); start(); }
+        else if (! same && chord > 0) { release (i); start(); }
+        else if (! same) { start(); release (i); }                                    // ueberlappend: daraus macht renderMono das Gleiten
+        seqSounding = notes; seqCount = count;
         const double samples = (groove::onsetOf (step + 1, swing) - groove::onsetOf (step, swing)) * stepBeats / beatsPerSample;
-        const bool tied = (hits >> after & 1) != 0 && (slides >> after & 1) != 0;
+        const bool tied = ((int) then.seqHit->load() >> after & 1) != 0 && ((int) then.seqSlide->load() >> after & 1) != 0;
         seqOffIn = tied ? -1 : juce::jmax (1, (int) (samples * gate));
     };
 
@@ -885,20 +941,39 @@ void NeonForgeProcessor::setGroove (const std::vector<std::pair<juce::String, fl
 void NeonForgeProcessor::loadBeat (int index)
 {
     const auto& all = groove::beats(); if (! juce::isPositiveAndBelow (index, (int) all.size())) return;
-    const auto& b = all[(size_t) index];
-    std::vector<std::pair<juce::String, float>> v { { "beatKit", (float) (b.kit - 1) }, { "grooveSwing", b.swing } };
+    const auto& b = all[(size_t) index]; const int at = shownPattern();
+    Values v { { "beatKit", (float) (b.kit - 1) }, { "grooveSwing", b.swing } };
     for (int t = 0; t < groove::numTracks; ++t)
     {
-        v.push_back ({ groove::trackId ("beatHit", t), (float) groove::maskOf (b.rows[(size_t) t], false) });
-        v.push_back ({ groove::trackId ("beatAcc", t), (float) groove::maskOf (b.rows[(size_t) t], true) });
+        v.push_back ({ groove::trackId ("beatHit", t, at), (float) groove::maskOf (b.rows[(size_t) t], false) });
+        v.push_back ({ groove::trackId ("beatAcc", t, at), (float) groove::maskOf (b.rows[(size_t) t], true) });
     }
     setGroove (v);
 }
 
+void NeonForgeProcessor::editPad (int pad, bool strike)
+{
+    if (! strike) return;
+    if (drumsOn()) { keyboardState.noteOn (1, drum::firstNote + pad, 0.8f); keyboardState.noteOff (1, drum::firstNote + pad, 0.0f); }
+    else auditionPad.store (pad);
+}
+
+void NeonForgeProcessor::resetPad (int pad)
+{
+    pushUndo();
+    for (int v = 0; v < drum::numPadValues; ++v) if (auto* rp = apvts.getParameter (drum::padId (v, pad))) rp->setValueNotifyingHost (rp->getDefaultValue());
+}
+
+bool NeonForgeProcessor::padIsEdited (int pad) const
+{
+    for (int v = 0; v < drum::numPadValues; ++v) if (auto* rp = apvts.getParameter (drum::padId (v, pad)); std::abs (rp->getValue() - rp->getDefaultValue()) > 1.0e-4f) return true;
+    return false;
+}
+
 void NeonForgeProcessor::clearBeat()
 {
-    std::vector<std::pair<juce::String, float>> v;
-    for (int t = 0; t < groove::numTracks; ++t) { v.push_back ({ groove::trackId ("beatHit", t), 0.0f }); v.push_back ({ groove::trackId ("beatAcc", t), 0.0f }); }
+    Values v; const int at = shownPattern();
+    for (int t = 0; t < groove::numTracks; ++t) { v.push_back ({ groove::trackId ("beatHit", t, at), 0.0f }); v.push_back ({ groove::trackId ("beatAcc", t, at), 0.0f }); }
     setGroove (v);
 }
 
@@ -908,6 +983,7 @@ void NeonForgeProcessor::randomBeat()
     auto& r = random2; auto chance = [&r] (float c) { return r.nextFloat() < c; };
     int hit[groove::numTracks] {}, acc[groove::numTracks] {};
     auto put = [&] (int t, int step, bool accent) { hit[t] |= 1 << step; if (accent) acc[t] |= 1 << step; };
+    auto roll = [&] (int t, int step) { hit[t] &= ~(1 << step); acc[t] |= 1 << step; };
     const bool clap = chance (0.75f), sixteenths = chance (0.5f), ride = chance (0.35f), broken = chance (0.2f);
     for (int s = 0; s < 16; ++s)
     {
@@ -920,36 +996,40 @@ void NeonForgeProcessor::randomBeat()
         if (chance (s % 4 == 0 ? 0.06f : 0.24f)) put (6, s, chance (0.2f));
         if (chance (s % 4 == 0 ? 0.05f : 0.22f)) put (7, s, chance (0.3f));
     }
-    std::vector<std::pair<juce::String, float>> v;
-    for (int t = 0; t < groove::numTracks; ++t) { v.push_back ({ groove::trackId ("beatHit", t), (float) hit[t] }); v.push_back ({ groove::trackId ("beatAcc", t), (float) acc[t] }); }
+    if (chance (0.35f)) roll (3, chance (0.5f) ? 7 : 15);
+    Values v; const int at = shownPattern();
+    for (int t = 0; t < groove::numTracks; ++t) { v.push_back ({ groove::trackId ("beatHit", t, at), (float) hit[t] }); v.push_back ({ groove::trackId ("beatAcc", t, at), (float) acc[t] }); }
     setGroove (v);
 }
 
 void NeonForgeProcessor::loadLine (int index)
 {
     const auto& all = groove::lines(); if (! juce::isPositiveAndBelow (index, (int) all.size())) return;
-    const auto& l = all[(size_t) index];
-    std::vector<std::pair<juce::String, float>> v { { "seqLen", 16.0f }, { "seqHit", (float) groove::maskOf (l.on, false) }, { "seqAcc", (float) groove::maskOf (l.on, true) }, { "seqSlide", (float) groove::maskOf (l.slide, false) } };
-    for (int i = 0; i < groove::numSteps; ++i) v.push_back ({ "seqNote" + juce::String (i), (float) l.note[(size_t) i] });
+    const auto& l = all[(size_t) index]; const int at = shownPattern();
+    Values v { { "seqLen", 16.0f }, { "seqChord", 0.0f }, { groove::patternId ("seqHit", at), (float) groove::maskOf (l.on, false) }, { groove::patternId ("seqAcc", at), (float) groove::maskOf (l.on, true) },
+               { groove::patternId ("seqSlide", at), (float) groove::maskOf (l.slide, false) } };
+    for (int i = 0; i < groove::numSteps; ++i) v.push_back ({ groove::trackId ("seqNote", i, at), (float) l.note[(size_t) i] });
     setGroove (v);
 }
 
 void NeonForgeProcessor::clearLine()
 {
-    std::vector<std::pair<juce::String, float>> v { { "seqHit", 0.0f }, { "seqAcc", 0.0f }, { "seqSlide", 0.0f } };
-    for (int i = 0; i < groove::numSteps; ++i) v.push_back ({ "seqNote" + juce::String (i), 0.0f });
+    const int at = shownPattern();
+    Values v { { groove::patternId ("seqHit", at), 0.0f }, { groove::patternId ("seqAcc", at), 0.0f }, { groove::patternId ("seqSlide", at), 0.0f } };
+    for (int i = 0; i < groove::numSteps; ++i) v.push_back ({ groove::trackId ("seqNote", i, at), 0.0f });
     setGroove (v);
 }
 
-// Neue Linie in Moll oder Phrygisch: Grundton am haeufigsten, dazu Oktaven und ein paar Farbtoene
+// Neue Linie in Moll oder Phrygisch: Grundton am haeufigsten, dazu Oktaven und ein paar Farbtoene. Mit Akkorden wechselt sie seltener.
 void NeonForgeProcessor::randomLine()
 {
-    auto& r = random2;
-    static constexpr int minor[] { 0, 3, 5, 7, 10 }, phrygian[] { 0, 1, 3, 7, 10 };
-    const auto* scale = r.nextInt (3) == 0 ? phrygian : minor;
-    const float density = 0.55f + 0.35f * r.nextFloat(), slidiness = 0.35f * r.nextFloat();
+    auto& r = random2; const int at = shownPattern(), chord = (int) p ("seqChord");
+    static constexpr int minor[] { 0, 3, 5, 7, 10 }, phrygian[] { 0, 1, 3, 7, 10 }, major[] { 0, 4, 5, 7, 9 }, stab[] { 0, 0, 3, 5, 10 };
+    const auto* scale = chord == groove::chordStab ? stab : chord == groove::chordMajor || chord == groove::chordMajor7 ? major : chord == 0 && r.nextInt (3) == 0 ? phrygian : minor;
+    const float density = chord > 0 ? 0.25f + 0.2f * r.nextFloat() : 0.55f + 0.35f * r.nextFloat(), slidiness = chord > 0 ? 0.0f : 0.35f * r.nextFloat();
+    const int early = scale[r.nextInt (5)], later = scale[r.nextInt (5)], split = r.nextBool() ? 8 : 10;
     int hit = 1, acc = 1, slide = 0;
-    std::vector<std::pair<juce::String, float>> v;
+    Values v;
     for (int i = 0; i < groove::numSteps; ++i)
     {
         if (i > 0 && r.nextFloat() < density)
@@ -960,39 +1040,131 @@ void NeonForgeProcessor::randomLine()
         }
         int note = i == 0 || r.nextFloat() < 0.5f ? 0 : scale[r.nextInt (5)];
         if (i > 0 && r.nextFloat() < 0.25f) note += 12;
-        v.push_back ({ "seqNote" + juce::String (i), (float) note });
+        if (chord > 0) note = i < split ? early : later;
+        v.push_back ({ groove::trackId ("seqNote", i, at), (float) note });
     }
-    v.push_back ({ "seqHit", (float) hit }); v.push_back ({ "seqAcc", (float) acc }); v.push_back ({ "seqSlide", (float) slide });
+    v.push_back ({ groove::patternId ("seqHit", at), (float) hit }); v.push_back ({ groove::patternId ("seqAcc", at), (float) acc }); v.push_back ({ groove::patternId ("seqSlide", at), (float) slide });
     setGroove (v);
 }
 
+//==============================================================================
+void NeonForgeProcessor::selectPattern (int index)
+{
+    if (auto* rp = apvts.getParameter ("groovePat"))
+    { rp->beginChangeGesture(); rp->setValueNotifyingHost (rp->convertTo0to1 ((float) index)); rp->endChangeGesture(); }
+}
+
+bool NeonForgeProcessor::patternIsEmpty (int index) const
+{
+    const auto& g = grooveParams.pattern[(size_t) index]; int any = (int) g.seqHit->load();
+    for (int t = 0; t < groove::numTracks; ++t) any |= (int) g.hit[(size_t) t]->load() | (int) g.acc[(size_t) t]->load();
+    return any == 0;
+}
+
+// Der Fill setzt im letzten Viertel an: die Kick setzt aus, die Snare wird dichter und rollt in die Eins
+void NeonForgeProcessor::copyInto (Values& v, int from, int to, bool withFill) const
+{
+    const auto& g = grooveParams.pattern[(size_t) from];
+    for (int t = 0; t < groove::numTracks; ++t)
+    {
+        int hit = (int) g.hit[(size_t) t]->load(), acc = (int) g.acc[(size_t) t]->load();
+        if (withFill)
+        {
+            if (t == 0) { hit &= 0x1fff; acc &= 0x1fff; }                                                // Kick bis Schritt 13
+            if (t == 2) { hit = (hit & 0x0fff) | 0x7000; acc = (acc & 0x0fff) | 0xc000; }                   // Schlag, Schlag, betont, Roll
+            if (t == 4) { hit &= 0x0fff; acc &= 0x0fff; }
+            if (t == 7) { hit = (hit & 0x0fff) | 0xa000; acc &= 0x0fff; }
+        }
+        v.push_back ({ groove::trackId ("beatHit", t, to), (float) hit }); v.push_back ({ groove::trackId ("beatAcc", t, to), (float) acc });
+    }
+    v.push_back ({ groove::patternId ("seqHit", to), g.seqHit->load() }); v.push_back ({ groove::patternId ("seqAcc", to), g.seqAcc->load() }); v.push_back ({ groove::patternId ("seqSlide", to), g.seqSlide->load() });
+    for (int i = 0; i < groove::numSteps; ++i) v.push_back ({ groove::trackId ("seqNote", i, to), g.note[(size_t) i]->load() });
+}
+
+void NeonForgeProcessor::copyPattern (int to, bool withFill)
+{
+    Values v; copyInto (v, shownPattern(), to, withFill);
+    if (to != shownPattern()) v.push_back ({ "groovePat", (float) to });
+    setGroove (v);
+}
+
+void NeonForgeProcessor::setChain (int index)
+{
+    Values v { { "grooveChain", (float) index } }; const juce::String order (groove::chains()[(size_t) juce::jlimit (0, (int) groove::chains().size() - 1, index)].order);
+    for (int k = 0; k < groove::numPatterns; ++k)
+        if (order.containsChar ((juce::juce_wchar) ('A' + k)) && k != shownPattern() && patternIsEmpty (k))
+            copyInto (v, shownPattern(), k, order.getLastCharacter() == (juce::juce_wchar) ('A' + k));
+    setGroove (v);
+}
+
+void NeonForgeProcessor::loadKeys (int index)
+{
+    const auto& all = groove::keys(); if (! juce::isPositiveAndBelow (index, (int) all.size())) return;
+    const auto& k = all[(size_t) index]; const int from = shownPattern();
+    Values v;
+    for (int to = 0; to < groove::numPatterns; ++to)                    // der Beat laeuft durch alle vier Takte
+        if (patternIsEmpty (to)) copyInto (v, from, to, false);
+    for (int to = 0; to < groove::numPatterns; ++to)
+    {
+        v.push_back ({ groove::patternId ("seqHit", to), (float) groove::maskOf (k.on, false) }); v.push_back ({ groove::patternId ("seqAcc", to), (float) groove::maskOf (k.on, true) });
+        v.push_back ({ groove::patternId ("seqSlide", to), 0.0f });
+        for (int i = 0; i < groove::numSteps; ++i) v.push_back ({ groove::trackId ("seqNote", i, to), (float) k.roots[(size_t) to][i < k.split ? 0 : 1] });
+    }
+    for (const auto& [id, x] : Values { { "seqLen", 16.0f }, { "seqRate", 0.0f }, { "seqGate", k.gate }, { "seqChord", (float) k.mode }, { "grooveChain", 3.0f } }) v.push_back ({ id, x });
+    setGroove (v);
+}
+
+void NeonForgeProcessor::drop()
+{
+    for (auto id : { "liveFilter", "liveBuild", "liveRise", "liveRepeat", "liveStop" })
+        if (auto* rp = apvts.getParameter (id)) { rp->beginChangeGesture(); rp->setValueNotifyingHost (rp->getDefaultValue()); rp->endChangeGesture(); }
+}
+
+//==============================================================================
+// Mit einer Abfolge enthaelt die Datei alle ihre Takte, sonst das ausgewaehlte Pattern
 juce::File NeonForgeProcessor::exportBeat (const juce::File& file) const
 {
     std::vector<groove::NoteEvent> notes; const double swing = p ("grooveSwing");
-    for (int t = 0; t < groove::numTracks; ++t)
-        for (int s = 0; s < groove::numSteps; ++s)
-            if (((int) grooveParams.hit[(size_t) t]->load() >> s & 1) != 0 && grooveParams.level[(size_t) t]->load() >= 0.01f)
-                notes.push_back ({ groove::onsetOf (s, swing) * groove::stepBeats, 0.12, drum::firstNote + groove::tracks()[(size_t) t].pad, ((int) grooveParams.acc[(size_t) t]->load() >> s & 1) != 0 ? 1.0f : 0.68f });
-    return groove::writeMidi (file, "NeonForge Beat", notes, 4.0, currentBpm.load());
+    const int bars = juce::jmax (1, (int) std::strlen (groove::chains()[(size_t) (int) p ("grooveChain")].order));
+    for (int step = 0; step < bars * groove::numSteps; ++step)
+    {
+        const auto& now = patternOf (step * groove::stepBeats); const double at = groove::onsetOf (step, swing) * groove::stepBeats, next = groove::onsetOf (step + 1, swing) * groove::stepBeats;
+        for (int t = 0; t < groove::numTracks; ++t)
+        {
+            const int state = groove::stateOf ((int) now.hit[(size_t) t]->load(), (int) now.acc[(size_t) t]->load(), step % groove::numSteps), note = drum::firstNote + groove::tracks()[(size_t) t].pad;
+            if (state == groove::stepOff || grooveParams.level[(size_t) t]->load() < 0.01f || grooveParams.mute[(size_t) t]->load() > 0.5f) continue;
+            const bool roll = state == groove::stepRoll;
+            notes.push_back ({ at, roll ? 0.06 : 0.12, note, state == groove::stepAccent ? 1.0f : 0.68f });
+            if (roll) notes.push_back ({ (at + next) * 0.5, 0.06, note, 0.8f });
+        }
+    }
+    return groove::writeMidi (file, "NeonForge Beat", notes, 4.0 * bars, currentBpm.load());
 }
 
 juce::File NeonForgeProcessor::exportLine (const juce::File& file) const
 {
-    const int hits = (int) p ("seqHit"), accents = (int) p ("seqAcc"), slides = (int) p ("seqSlide"), length = juce::jlimit (1, groove::numSteps, (int) p ("seqLen"));
+    const int length = juce::jlimit (1, groove::numSteps, (int) p ("seqLen")), chord = (int) p ("seqChord"), bars = (int) std::strlen (groove::chains()[(size_t) (int) p ("grooveChain")].order);
     const double beats = groove::seqBeats[juce::jlimit (0, (int) std::size (groove::seqBeats) - 1, (int) p ("seqRate"))], swing = p ("grooveSwing"), gate = p ("seqGate");
-    std::vector<groove::NoteEvent> notes; bool tied = false;
-    for (int s = 0; s < length; ++s)
+    const int steps = bars == 0 ? length : juce::roundToInt (4.0 * bars / beats);
+    std::vector<groove::NoteEvent> notes; bool tied = false; std::array<int, 6> last {}; int lastCount = 0;
+    for (int step = 0; step < steps; ++step)
     {
+        const int s = step % length, after = (step + 1) % length;
+        const auto &now = patternOf (step * beats), &then = patternOf ((step + 1) * beats);
+        const int hits = (int) now.seqHit->load(), accents = (int) now.seqAcc->load(), slides = (int) now.seqSlide->load();
         if ((hits >> s & 1) == 0) { tied = false; continue; }
-        const int note = juce::jlimit (0, 127, (int) p ("seqRoot") + (int) grooveParams.note[(size_t) s]->load());
-        const double at = groove::onsetOf (s, swing) * beats, whole = groove::onsetOf (s + 1, swing) * beats - at;
-        const bool next = s + 1 < length && (hits >> (s + 1) & 1) != 0 && (slides >> (s + 1) & 1) != 0;
-        const double len = next ? whole + 0.02 : whole * gate;      // Slide: der Ton ragt etwas in den naechsten
-        if (tied && (slides >> s & 1) != 0 && notes.back().note == note) notes.back().length = at + len - notes.back().beat;
-        else notes.push_back ({ at, len, note, (accents >> s & 1) != 0 ? 1.0f : 0.72f });
-        tied = next;
+        const int semi = (int) now.note[(size_t) s]->load();
+        std::array<int, 6> tones {}; int count = 1;
+        if (chord > 0) count = groove::chordNotes ((int) p ("seqRoot"), semi, chord, tones); else tones[0] = juce::jlimit (0, 127, (int) p ("seqRoot") + semi);
+        const double at = groove::onsetOf (step, swing) * beats, whole = groove::onsetOf (step + 1, swing) * beats - at;
+        const bool next = step + 1 < steps && ((int) then.seqHit->load() >> after & 1) != 0 && ((int) then.seqSlide->load() >> after & 1) != 0;
+        const double len = next ? whole + (chord > 0 ? 0.0 : 0.02) : whole * gate;      // Slide: der Ton ragt etwas in den naechsten
+        if (tied && (slides >> s & 1) != 0 && count == lastCount && tones == last)
+            for (int k = 0; k < count; ++k) { auto& e = notes[notes.size() - 1 - (size_t) k]; e.length = at + len - e.beat; }
+        else for (int k = 0; k < count; ++k) notes.push_back ({ at, len, tones[(size_t) k], (accents >> s & 1) != 0 ? 1.0f : 0.72f });
+        tied = next; last = tones; lastCount = count;
     }
-    return groove::writeMidi (file, "NeonForge Line", notes, beats * length, currentBpm.load());
+    return groove::writeMidi (file, "NeonForge Line", notes, beats * steps, currentBpm.load());
 }
 
 //==============================================================================
@@ -1039,6 +1211,8 @@ void NeonForgeProcessor::processFx (juce::AudioBuffer<float>& buffer, double bpm
     chorusRan = cMix > 0.001f;
 
     fxExtra.processInserts (buffer, fxSettings);      // crusher, phaser, EQ
+    soundFx.process (L, R, n, soundSettings, songPpq, blockBeatsPerSample, songRuns);      // Seite SOUND: Filter 2, Grit, Flanger ...
+    tape.process (L, R, n, p ("tapeAge"), p ("tapeWow"), p ("tapeNoise"));
 
     // --- Ping-pong delay (tempo synced)
     dlyFbSmooth.setTargetValue (p ("dlyFb")); dlyMixSmooth.setTargetValue (p ("dlyMix"));
@@ -1153,6 +1327,7 @@ void NeonForgeProcessor::masterOut (juce::AudioBuffer<float>& buffer)
         const auto *bL = beatBuffer.getReadPointer (0), *bR = beatBuffer.getReadPointer (1);
         for (int i = 0; i < n; ++i) { const float g = beatGain.getNextValue(); L[i] += bL[i] * g; R[i] += bR[i] * g; }
     }
+    performer.process (L, R, n, liveSettings, songPpq, blockBeatsPerSample, clockOn);      // Seite LIVE: Synth und Beat zusammen
     limiter.process (L, R, n);
     int wp = scopeWritePos.load();
     float peak = 0.0f;
@@ -1172,7 +1347,8 @@ void NeonForgeProcessor::masterOut (juce::AudioBuffer<float>& buffer)
 bool NeonForgeProcessor::monoActive() const
 {
     // die Linie des Sequencers ist einstimmig, damit Slides gleiten
-    return ! drumsOn() && (p ("seqOn") > 0.5f || (p ("voiceMode") > 0.5f && p ("arpOn") < 0.5f)) && p ("chordMode") < 0.5f;
+    if (drumsOn() || seqMode == 2) return false;
+    return (seqMode == 1 || (p ("voiceMode") > 0.5f && p ("arpOn") < 0.5f)) && p ("chordMode") < 0.5f;
 }
 
 // Mono / Legato: a key pressed while another is held moves the sounding voice to the new
@@ -1283,6 +1459,7 @@ void NeonForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (! playing && ((beatOn && ! beatWasOn) || (seqOn && seqAlways && ! seqWasOn && ! beatOn))) internalPpq = 0.0;      // Druck auf PLAY beginnt bei der Eins
     const double beat = playing ? ppq : internalPpq, beatsPerSample = bpm / 60.0 / sr;
     beatWasOn = beatOn;
+    blockBeatsPerSample = beatsPerSample; clockOn = clockRuns;
     songPpq = beat; songRuns = playing || (beatOn && clockRuns);
 
     updateParams (bpm);
@@ -1299,10 +1476,10 @@ void NeonForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     }
 
     processPreview (midi, buffer.getNumSamples(), playing || isNonRealtime());
-    if (seqOn != seqWasOn)
+    if (const int mode = ! seqOn ? 0 : p ("seqChord") > 0.5f ? 2 : 1; mode != seqMode)
     {
-        if (seqSounding >= 0) midi.addEvent (juce::MidiMessage::noteOff (1, seqSounding), 0);
-        seqSounding = seqOffIn = -1; seqClock.stop();
+        seqRelease (midi, 0); if (seqOn != seqWasOn) seqClock.stop();
+        seqMode = mode;
         std::fill (std::begin (chordCount), std::end (chordCount), 0); chordHeld = 0;
         legatoHeld.clearQuick(); legatoBase = legatoCurrent = -1;
         synth.allNotesOff (0, true);
@@ -1446,9 +1623,9 @@ void NeonForgeProcessor::loadUserPreset (const juce::File& file)
             for (auto* par : getParameters())
                 if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (par); rp != nullptr && groove::keepsOnPresetChange (rp->paramID)) before.push_back ({ rp, rp->getValue() });
             applyState (juce::ValueTree::fromXml (*xml));
-            const bool beat = p ("beatOn") > 0.5f, seq = p ("seqOn") > 0.5f, pump = p ("pumpAmt") > 0.001f;
+            const bool beat = p ("beatOn") > 0.5f, drums = beat || p ("drumKit") > 0.5f, seq = p ("seqOn") > 0.5f, pump = p ("pumpAmt") > 0.001f;
             for (auto [rp, v] : before)
-                if (! (rp->paramID.startsWith ("seq") ? seq : rp->paramID.startsWith ("pump") ? pump : beat)) rp->setValueNotifyingHost (v);
+                if (rp->paramID.startsWith ("live") || ! (rp->paramID.startsWith ("seq") ? seq : rp->paramID.startsWith ("pump") ? pump : rp->paramID.startsWith ("pad") ? drums : beat)) rp->setValueNotifyingHost (v);
             userPresetName = file.getFileNameWithoutExtension();
         }
 }
@@ -1496,6 +1673,7 @@ void NeonForgeProcessor::redo()
 
 void NeonForgeProcessor::audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index)
 {
+    if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[index]); rp != nullptr && rp->paramID.startsWith ("live")) return;      // Spielgriffe sind keine Schritte
     if (auto* par = getParameters()[index]) gestures.push_back ({ index, par->getValue(), fullState() });
 }
 
@@ -1667,6 +1845,8 @@ void NeonForgeProcessor::applyState (juce::ValueTree state)
             if (! state.hasProperty ("dynamics"))
                 for (auto [id, v] : { std::pair<const char*, float> { "velAmp", 0.35f }, { "velCut", 0.0f } })
                     if (auto* rp = apvts.getParameter (id)) rp->setValueNotifyingHost (rp->convertTo0to1 (v));
+            for (auto id : { "liveRise", "liveRepeat", "liveStop" })                        // gehaltene Griffe gehoeren nicht ins Projekt
+                if (auto* rp = apvts.getParameter (id)) rp->setValueNotifyingHost (0.0f);
             if (! state.hasProperty ("levelMatch")) matchLevel();       // Projekt aus 1.0.0: klingt so laut wie zuvor
         }
 }

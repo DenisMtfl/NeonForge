@@ -3,12 +3,13 @@
 #include "DrumEngine.h"
 #include <array>
 #include <cmath>
+#include <cstring>
 
 // Beat-Sequencer, Melodie-Sequencer und Pump: Muster, Taktgeber und Ausgabe als MIDI-Datei.
 // Die Muster liegen als Bitmasken in Parametern (Bit 0 = erster Schritt), so gehoeren sie zu Projekt, Preset und Rueckgaengig.
 namespace groove
 {
-constexpr int numTracks = 8, numSteps = 16;
+constexpr int numTracks = 8, numSteps = 16, numPatterns = 4;
 constexpr double stepBeats = 0.25;                              // ein Beat-Schritt ist 1/16
 
 // gleicht die Kits auf etwa -14 LUFS ab (NeonForgeSoundAudit beat), so uebersteuert der Beat neben dem Synth nicht
@@ -20,11 +21,27 @@ inline const std::array<Track, numTracks>& tracks()
     static const std::array<Track, numTracks> t {{ { "KICK", 0 }, { "CLAP", 3 }, { "SNARE", 2 }, { "HAT", 6 }, { "OPEN HAT", 10 }, { "RIDE", 15 }, { "RIM", 1 }, { "CONGA", 22 } }};
     return t;
 }
-inline const juce::String& trackId (const char* what, int t)     // "beatOn0".., einmal gebaut
+// Kennungen der Regler: Pattern A heisst wie in 1.2.0 ("beatHit0", "seqHit"), B bis D tragen ihren Buchstaben ("beatHitB0", "seqHitB")
+inline juce::String patternId (const juce::String& what, int pattern) { return pattern == 0 ? what : what + juce::String::charToString ((juce::juce_wchar) ('A' + pattern)); }
+inline juce::String trackId (const juce::String& what, int t, int pattern = 0) { return patternId (what, pattern) + juce::String (t); }
+
+// Ein Schritt eines Drums: aus, Schlag, betont oder Roll (zwei schnelle Schlaege). Der Roll steht als Betonung ohne Schlag in den Masken.
+enum StepState { stepOff, stepHit, stepAccent, stepRoll };
+inline int stateOf (int hits, int accents, int s) { const bool h = (hits >> s & 1) != 0, a = (accents >> s & 1) != 0; return h ? (a ? stepAccent : stepHit) : a ? stepRoll : stepOff; }
+
+// Abfolge der Patterns, je Takt eines
+struct Chain { const char* name; const char* order; };
+inline const std::array<Chain, 5>& chains()
 {
-    static const auto make = [] (const char* w) { std::array<juce::String, numTracks> a; for (int i = 0; i < numTracks; ++i) a[(size_t) i] = w + juce::String (i); return a; };
-    static const auto hit = make ("beatHit"), acc = make ("beatAcc"), lev = make ("beatLv");
-    return (what[4] == 'H' ? hit : what[4] == 'A' ? acc : lev)[(size_t) t];
+    static const std::array<Chain, 5> c {{ { "Loop one", "" }, { "A B", "AB" }, { "A A A B", "AAAB" }, { "A B C D", "ABCD" }, { "A A B B C C D D", "AABBCCDD" } }};
+    return c;
+}
+inline int patternAt (double beat, int chain, int selected)
+{
+    const char* order = chains()[(size_t) juce::jlimit (0, 4, chain)].order; const int len = (int) std::strlen (order);
+    if (len == 0) return juce::jlimit (0, numPatterns - 1, selected);
+    const int bar = (int) ((juce::int64) std::floor (beat / 4.0 + 1.0e-6) % len);
+    return order[bar < 0 ? bar + len : bar] - 'A';
 }
 
 inline int maskOf (const char* s, bool accents)                  // x = Schlag, X = betont
@@ -77,6 +94,60 @@ inline const std::vector<Line>& lines()
         { "Melodic Eight",  "X.x.x.x.X.x.x.x.", "................", { 0, 0, 7, 0, 12, 0, 15, 0, 14, 0, 12, 0, 7, 0, 10, 0 } },
     };
     return l;
+}
+
+//==============================================================================
+// Akkorde des Sequencers: die Stufe der Tonleiter bestimmt Dur oder Moll, die Toene liegen immer nah beieinander um die Mitte der
+// Klaviatur, dazu der Grundton darunter. So springt eine Folge nicht hin und her.
+enum ChordMode { chordOff, chordMinor, chordMinor7, chordMajor, chordMajor7, chordStab };
+inline juce::StringArray chordNames() { return { "Single notes", "Minor key", "Minor key 7", "Major key", "Major key 7", "Minor 7 stab" }; }
+
+struct ChordTones { int count = 0; std::array<int, 4> above {}; };            // Halbtoene ueber dem Grundton des Akkords, der erste ist 0
+inline ChordTones chordTones (int semi, int mode)
+{
+    static constexpr int minor[] { 0, 2, 3, 5, 7, 8, 10 }, major[] { 0, 2, 4, 5, 7, 9, 11 };
+    if (mode == chordStab) return { 4, { 0, 3, 7, 10 } };
+    const int* scale = mode == chordMajor || mode == chordMajor7 ? major : minor; const int pc = ((semi % 12) + 12) % 12;
+    int degree = -1; for (int i = 0; i < 7; ++i) if (scale[i] == pc) degree = i;
+    ChordTones t; t.count = mode == chordMinor7 || mode == chordMajor7 ? 4 : 3;
+    if (degree < 0) { t.above = { 0, mode >= chordMajor ? 4 : 3, 7, 10 }; return t; }       // Ton ausserhalb der Leiter: einfacher Akkord
+    for (int k = 0; k < 4; ++k) { const int d = degree + 2 * k; t.above[(size_t) k] = scale[d % 7] + 12 * (d / 7) - pc; }
+    return t;
+}
+inline int chordNotes (int key, int semi, int mode, std::array<int, 6>& out)
+{
+    while (key < 48) key += 12;
+    const int up = semi >= 12 ? 12 * (semi / 12) : 0; const auto t = chordTones (semi, mode); int n = 0;
+    auto add = [&] (int note, int from) { note = from + (((note - from) % 12) + 12) % 12 + up; if (note > 127) return; for (int i = 0; i < n; ++i) if (out[(size_t) i] == note) return; out[(size_t) n++] = note; };
+    add (key + semi, key - 5);
+    for (int k = 0; k < t.count; ++k) add (key + semi + t.above[(size_t) k], key + 7);
+    return n;
+}
+inline juce::String chordLabel (int note, int semi, int mode)
+{
+    const auto t = chordTones (semi, mode); const bool minor3 = t.above[1] == 3, dim = t.above[2] == 6;
+    juce::String s = juce::MidiMessage::getMidiNoteName (note, true, false, 4) + (dim ? "dim" : minor3 ? "m" : "");
+    return t.count == 4 && ! dim ? s + (t.above[3] == 11 ? "M7" : "7") : s;
+}
+
+// Fertige Akkordfolgen: ein Rhythmus und je Pattern A bis D zwei Grundtoene, der zweite gilt ab dem Schritt "split"
+struct Keys { const char* name; int mode; float gate; const char* on; int split; std::array<std::array<int, 2>, numPatterns> roots; };
+inline const std::vector<Keys>& keys()
+{
+    static const std::vector<Keys> k {
+        { "Piano House",      chordMinor,  .75f, "X..X..X...X..X..", 16, {{ { 0, 0 }, { 8, 8 }, { 3, 3 }, { 10, 10 } }} },
+        { "Rave Piano",       chordMajor,  .70f, "X..X..X.X..X..X.", 16, {{ { 0, 0 }, { 7, 7 }, { 9, 9 }, { 5, 5 } }} },
+        { "Hands Up Piano",   chordMinor,  .80f, "X..X..X..X..X.x.", 9,  {{ { 0, 8 }, { 3, 10 }, { 0, 8 }, { 5, 7 } }} },
+        { "Soulful Sevenths", chordMinor7, .85f, "X.....X..X......", 16, {{ { 5, 5 }, { 10, 10 }, { 3, 3 }, { 8, 8 } }} },
+        { "Deep Stabs",       chordStab,   .45f, "...X......X..X..", 16, {{ { 0, 0 }, { 0, 0 }, { 3, 3 }, { -2, -2 } }} },
+        { "Offbeat Chords",   chordMinor,  .60f, "..X...X...X...X.", 16, {{ { 0, 0 }, { 0, 0 }, { 8, 8 }, { 10, 10 } }} },
+        { "Disco Lift",       chordMajor7, .60f, "X..x..X.x..X..x.", 16, {{ { 5, 5 }, { 7, 7 }, { 4, 4 }, { 9, 9 } }} },
+        { "Melodic Pulse",    chordMinor,  .55f, "X.x.x.X.x.x.X.x.", 16, {{ { 0, 0 }, { 8, 8 }, { 5, 5 }, { 7, 7 } }} },
+        { "Dub Chord",        chordStab,   .50f, "..X.............", 16, {{ { 0, 0 }, { 0, 0 }, { 0, 0 }, { 5, 5 } }} },
+        { "Tech Stab",        chordStab,   .40f, "X..X...X..X..X..", 10, {{ { 0, 0 }, { 0, 3 }, { 0, 0 }, { 1, -2 } }} },
+        { "Slow Sunrise",     chordMajor,  .95f, "X.......X.......", 8,  {{ { 9, 5 }, { 0, 7 }, { 9, 5 }, { 7, 7 } }} },
+    };
+    return k;
 }
 
 //==============================================================================
@@ -179,11 +250,37 @@ inline void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& 
     F ("pumpLen",  "Pump Length", { 0.2f, 1.0f }, 0.75f);
     Ch ("pumpRate", "Pump Rate", { "1/4", "1/8", "1/2", "Beat Kick" }, 0);
 }
+
+// Neu in 1.3.0: Patterns B bis D, Abfolge, Akkorde, Mutes. Aeltere Projekte liegen in Pattern A und klingen wie zuvor.
+inline void addPatternParameters (juce::AudioProcessorValueTreeState::ParameterLayout& l)
+{
+    using namespace juce;
+    auto Ch = [&] (const char* id, const char* name, const StringArray& c) { l.add (std::make_unique<AudioParameterChoice> (ParameterID { id, 3 }, name, c, 0)); };
+    auto I = [&] (const String& id, const String& name, int lo, int hi)
+    { l.add (std::make_unique<AudioParameterInt> (ParameterID { id, 3 }, name, lo, hi, 0, AudioParameterIntAttributes().withAutomatable (false))); };
+    StringArray order; for (const auto& c : chains()) order.add (c.name);
+    Ch ("groovePat", "Pattern", { "A", "B", "C", "D" });
+    Ch ("grooveChain", "Pattern Chain", order);
+    Ch ("seqChord", "Sequencer Chords", chordNames());
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "beatHuman", 3 }, "Beat Human", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+    for (int t = 0; t < numTracks; ++t) l.add (std::make_unique<AudioParameterBool> (ParameterID { trackId ("beatMute", t), 3 }, String ("Beat Mute ") + tracks()[(size_t) t].name, false));
+    for (int p = 1; p < numPatterns; ++p)
+    {
+        const String at = " " + String::charToString ((juce_wchar) ('A' + p));
+        for (int t = 0; t < numTracks; ++t)
+        {
+            const String name = String ("Beat ") + tracks()[(size_t) t].name;
+            I (trackId ("beatHit", t, p), name + " Steps" + at, 0, 65535); I (trackId ("beatAcc", t, p), name + " Accents" + at, 0, 65535);
+        }
+        I (patternId ("seqHit", p), "Sequencer Notes" + at, 0, 65535); I (patternId ("seqAcc", p), "Sequencer Accents" + at, 0, 65535); I (patternId ("seqSlide", p), "Sequencer Slides" + at, 0, 65535);
+        for (int i = 0; i < numSteps; ++i) I (trackId ("seqNote", i, p), "Sequencer Note " + String (i + 1) + at, -12, 24);
+    }
+}
 constexpr double seqBeats[] { 0.25, 0.5, 0.125, 1.0 / 3.0, 1.0 / 6.0, 1.0 };
 
 // Der Groove laeuft weiter, wenn man durch die Presets blaettert
 inline bool keepsOnPresetChange (const juce::String& id)
 {
-    return id.startsWith ("beat") || id.startsWith ("seq") || id.startsWith ("pump") || id.startsWith ("groove");
+    return id.startsWith ("beat") || id.startsWith ("seq") || id.startsWith ("pump") || id.startsWith ("groove") || id.startsWith ("live") || id.startsWith ("pad");
 }
 }

@@ -4,6 +4,7 @@
 #include "HallReverb.h"
 #include "FxExtra.h"
 #include "Groove.h"
+#include "SoundFx.h"
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -80,6 +81,7 @@ public:
     std::atomic<int> currentArpStep { -1 };
     std::atomic<int> currentBeatStep { -1 };
     std::atomic<int> currentSeqStep { -1 };
+    std::atomic<int> currentPattern { -1 };      // Pattern, das gerade klingt
 
     // tests: note-ons after chord + arp, as (sample since prepare, note, velocity 0..127)
     std::vector<std::array<int, 3>>* noteTap = nullptr;
@@ -96,6 +98,20 @@ public:
     void loadLine (int index);
     void randomLine();
     void clearLine();
+    int shownPattern() const { return juce::jlimit (0, groove::numPatterns - 1, (int) p ("groovePat")); }      // das ausgewaehlte, alle Befehle hier wirken darauf
+    void selectPattern (int index);
+    bool patternIsEmpty (int index) const;
+    void copyPattern (int to, bool withFill);
+    void setChain (int index);                  // fuellt leere Patterns der Abfolge aus dem ausgewaehlten
+    void loadKeys (int index);                  // Akkordfolge ueber die Patterns A bis D
+    void editPad (int pad, bool strike);        // Seite SOUND: Klang anhoeren
+    void resetPad (int pad);
+    bool padIsEdited (int pad) const;
+    std::atomic<int> auditionPad { -1 };
+    void drop();                                // Seite LIVE: Filter, Build-up und Repeat auf null
+    live::Performer performer;
+    int beatHits (int pad) const { return beatDrums.hits[(size_t) pad].load(); }
+    void showBeatHits (int pad, int count) { beatDrums.hits[(size_t) pad].store (count); }      // Browser: Anzeige aus dem Klang-Thread
     juce::File exportBeat (const juce::File& file) const;
     juce::File exportLine (const juce::File& file) const;
     std::atomic<double> currentBpm { 120.0 };
@@ -111,6 +127,8 @@ private:
     juce::ValueTree fullState();
     void applyState (juce::ValueTree state);
     void matchLevel();
+    using Values = std::vector<std::pair<juce::String, float>>;
+    void copyInto (Values& v, int from, int to, bool withFill) const;
     std::vector<juce::ValueTree> undoStack, redoStack;
     static void pushTo (std::vector<juce::ValueTree>& stack, juce::ValueTree state);
     // Rueckgaengig fuer jeden Griff an der Oberflaeche: Regler, Auswahlbox, Schalter und Step melden Anfang und Ende
@@ -143,7 +161,7 @@ private:
     void masterOut (juce::AudioBuffer<float>& buffer);
     // Reglerwerte ueber eine eigene kleine Tabelle: apvts sucht jedes Mal in einem Baum, das kostet bei kleinen Puffern spuerbar Zeit
     struct ParamSlot { const char* id = nullptr; std::atomic<float>* value = nullptr; };
-    std::array<ParamSlot, 1024> paramTable {};
+    std::array<ParamSlot, 4096> paramTable {};
     juce::StringArray paramIds;
     void buildParamTable();
     static size_t hashOf (const char* s) noexcept    { juce::uint32 h = 2166136261u; for (; *s != 0; ++s) h = (h ^ (juce::uint8) *s) * 16777619u; return (size_t) (h ^ (h >> 15)); }
@@ -167,6 +185,8 @@ private:
     juce::Synthesiser synth;
 
     FxExtra fxExtra;
+    sound::Effects soundFx; sound::Effects::Settings soundSettings;
+    drum::PadValues padValues {};
     FxExtra::Settings fxSettings;
     float dlyLpL = 0.0f, dlyLpR = 0.0f;
 
@@ -184,7 +204,14 @@ private:
     double sr = 44100.0;
 
     // Groove
-    struct GrooveParams { std::array<std::atomic<float>*, groove::numTracks> hit {}, acc {}, level {}; std::array<std::atomic<float>*, groove::numSteps> note {}; } grooveParams;
+    struct GrooveParams
+    {
+        struct Pattern { std::array<std::atomic<float>*, groove::numTracks> hit {}, acc {}; std::array<std::atomic<float>*, groove::numSteps> note {}; std::atomic<float> *seqHit = nullptr, *seqAcc = nullptr, *seqSlide = nullptr; };
+        std::array<Pattern, groove::numPatterns> pattern;
+        std::array<std::atomic<float>*, groove::numTracks> level {}, mute {};
+    } grooveParams;
+    const GrooveParams::Pattern& patternOf (double beat) const { return grooveParams.pattern[(size_t) groove::patternAt (beat, (int) p ("grooveChain"), (int) p ("groovePat"))]; }
+    int rollMask = 0, rollIn = -1;               // zweiter Schlag der Rolls und wann er faellt
     drum::Engine beatDrums;
     drum::Settings beatSettings;
     std::array<float, drum::numPads> beatPadGain {};
@@ -198,7 +225,9 @@ private:
     void processSeq (juce::MidiBuffer& midi, int numSamples, double beat, double beatsPerSample, bool grid);
     void processPump (float* L, float* R, int numSamples, double beat, double beatsPerSample);
     juce::Array<int> seqKeys;
-    int seqSounding = -1, seqOffIn = -1;         // klingende Note und Samples bis zum Loslassen (-1: gehalten bis zum naechsten Schritt)
+    std::array<int, 6> seqSounding {};           // klingende Noten: eine, oder die Toene eines Akkords
+    int seqCount = 0, seqOffIn = -1, seqMode = 0;       // Samples bis zum Loslassen (-1: gehalten bis zum naechsten Schritt); Modus: 0 aus, 1 Linie, 2 Akkorde
+    void seqRelease (juce::MidiBuffer& midi, int pos);
     double seqFreeBeat = 0.0;
     double pumpBeats = 100.0;                    // Viertel seit dem letzten Anstoss
     float pumpGain = 1.0f;
@@ -230,6 +259,10 @@ private:
     fx::WideChorus chorus;
     fx::Plate plate;
     fx::Limiter limiter;
+    live::Tape tape;
+    live::Performer::Settings liveSettings;
+    double blockBeatsPerSample = 0.0;
+    bool clockOn = false;
     using Oversampler = juce::dsp::Oversampling<float>;
     std::unique_ptr<Oversampler> synthOs, distOs;      // Stimmen in doppelter, Verzerrung in vierfacher Abtastrate
     juce::AudioBuffer<float> silence;

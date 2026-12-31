@@ -210,7 +210,7 @@ private:
     juce::ComboBox* addCombo (const juce::String& id);
     juce::ToggleButton* addToggle (const juce::String& id, const juce::String& text);
     void showPresetName();
-    void showPage (int page);        // 0 Hauptseite, 1 Regler, 2 Matrix, 3 Presets, 4 Drums, 5 Groove
+    void showPage (int page);        // 0 Hauptseite, 1 Regler, 2 Matrix, 3 Presets, 4 Drums, 5 Groove, 6 Live, 7 Sound
     void updateModRings();
 
     struct Panel { juce::Rectangle<int> area; juce::String title; juce::Colour accent; };
@@ -246,9 +246,9 @@ private:
     int lastArpStep = -1, lastGateStep = -1;
     bool lightsOn = false;
     int activePage = 0, shownGateStep = -1, shownArpStep = -1;
-    std::unique_ptr<juce::Component> pages[5];        // Regler, Matrix (ExtraPage.h), Presets (PresetBrowser.h), Drums (ExtraPage.h), Groove (GroovePage.h)
-    static constexpr int buttonPage[4] { 1, 2, 4, 5 };
-    juce::ToggleButton pageButtons[4];
+    std::unique_ptr<juce::Component> pages[7];        // Regler, Matrix (ExtraPage.h), Presets (PresetBrowser.h), Drums (ExtraPage.h), Groove (GroovePage.h), Live (LivePage.h), Sound (SoundPage.h)
+    static constexpr int buttonPage[6] { 1, 2, 4, 5, 6, 7 };
+    juce::ToggleButton pageButtons[6];
     bool drumsShown = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NeonForgeView)

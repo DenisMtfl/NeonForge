@@ -8,13 +8,14 @@
 class PianoTone
 {
 public:
-    void strike (float note, float vel, float hard, float detune, float spread, float rate, juce::Random& rnd)
+    struct Colour { float hammer = 0, ring = 0, body = 0, metal = 0; };       // Seite SOUND, 0 = wie immer
+    void strike (const Colour& col, float note, float vel, float hard, float detune, float spread, float rate, juce::Random& rnd)
     {
         sr = rate; const float f0 = 440.0f * std::exp2 ((note - 69.0f) / 12.0f); basis = note; bend = 0;
-        const float B = std::exp (.0926f * note - 13.64f) + .3f * std::exp (-.0847f * note - 3.73f);
+        const float B = (std::exp (.0926f * note - 13.64f) + .3f * std::exp (-.0847f * note - 3.73f)) * (1.0f + 45.0f * col.metal * col.metal);
         const float h = juce::jlimit (0.0f, 1.0f, .15f + .6f * hard + .45f * (vel - .5f));
         const float fc = 650.0f * std::exp2 (3.6f * h) * std::exp2 ((note - 60.0f) / 40.0f);      // harter Hammer regt hohe Obertoene an
-        const float slow = 5.5f * std::exp2 (-(note - 45.0f) / 15.0f);                             // tiefe Saiten klingen lange
+        const float slow = std::exp2 (2.0f * col.ring) * 5.5f * std::exp2 (-(note - 45.0f) / 15.0f);                             // tiefe Saiten klingen lange
         const float cents = .5f + 14.0f * detune * detune;
         count = 0; float energy = 0;
         for (int n = 1; n <= 64; ++n)
@@ -23,8 +24,9 @@ public:
             if (f > juce::jmin (15500.0f, .45f * rate)) break;
             const float point = std::sin (3.14159265f * N * .118f), low = f * f / (f * f + 55.0f * 55.0f);
             float a = (point + (point < 0 ? -.12f : .12f)) * std::exp (-f / fc) * low / std::pow (N, .55f);
+            if (col.body != 0) a *= std::pow (N, -.75f * col.body);
             a *= 1.0f + .25f * std::sin (N * 2.39f + note * 1.7f);                                 // jede Taste etwas anders
-            const float tau = 1.0f / (1.0f / slow + .32f * std::pow (f / 1000.0f, 1.25f) + .15f);
+            const float tau = 1.0f / (1.0f / slow + std::exp2 (-1.2f * col.ring) * .32f * std::pow (f / 1000.0f, 1.25f) + .15f);
             const float side = spread * .55f * std::sin (N * 1.9f + note * .31f);
             for (int s = 0; s < (n <= 32 ? 2 : 1); ++s)
             {
@@ -39,7 +41,7 @@ public:
         while (count % 4) { re[count] = im[count] = hz[count] = gl[count] = gr[count] = 0; keep[count] = 0; ++count; }
         const float norm = .5f / std::sqrt (energy + 1e-9f); for (int i = 0; i < count; ++i) re[i] *= norm;
         full = count; tune (0);
-        knock = .30f + .5f * h; kKnock = std::exp (-1.0f / (.007f * rate)); lpK = 1.0f - std::exp (-6.2832f * (500.0f + 3200.0f * h) / rate); lp = lp2 = 0;
+        knock = (.30f + .5f * h) * (col.hammer > 0 ? 1.0f + 5.0f * col.hammer : 1.0f + col.hammer); kKnock = std::exp (-1.0f / (.007f * rate)); lpK = 1.0f - std::exp (-6.2832f * (500.0f + 3200.0f * h) / rate); lp = lp2 = 0;
         rise = 0; riseStep = 1.0f / (juce::jmap (h, .0022f, .0005f) * rate); seed = rnd.nextInt();
     }
 
