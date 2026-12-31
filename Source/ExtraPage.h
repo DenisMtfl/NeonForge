@@ -210,8 +210,9 @@ public:
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+    std::function<void (int)> onEdit;
     void mouseDown (const juce::MouseEvent& e) override
-    { proc.keyboardState.noteOn (1, down = drum::firstNote + pad, juce::jlimit (0.35f, 1.0f, 1.05f - 0.7f * (float) e.y / (float) getHeight())); }
+    { if (e.mods.isPopupMenu()) { if (onEdit) onEdit (pad); return; } proc.keyboardState.noteOn (1, down = drum::firstNote + pad, juce::jlimit (0.35f, 1.0f, 1.05f - 0.7f * (float) e.y / (float) getHeight())); }
     void mouseUp (const juce::MouseEvent&) override { if (down >= 0) proc.keyboardState.noteOff (1, down, 0.0f); down = -1; }
 
 private:
@@ -227,10 +228,11 @@ public:
     {
         using namespace NeonColours;
         combo ("drumKit"); combo ("drumSolo");
-        for (int i = 0; i < drum::numPads; ++i) { pads.push_back (std::make_unique<DrumPad> (p, i)); addAndMakeVisible (*pads.back()); }
+        for (int i = 0; i < drum::numPads; ++i) { pads.push_back (std::make_unique<DrumPad> (p, i)); pads.back()->onEdit = [this] (int k) { if (onEdit) onEdit (k); }; addAndMakeVisible (*pads.back()); }
         knob ("drumTune", "TUNE", cyan); knob ("drumDecay", "DECAY", cyan); knob ("drumPunch", "PUNCH", cyan); knob ("drumTone", "TONE", cyan); knob ("drumCrunch", "CRUNCH", cyan);
         knob ("drumLv0", "KICK", magenta); knob ("drumLv1", "SNARE", magenta); knob ("drumLv2", "HATS", magenta); knob ("drumLv3", "PERC", magenta);
     }
+    std::function<void (int)> onEdit;            // Rechtsklick auf ein Pad: eigene Regler dieses Klangs
     void visibilityChanged() override { if (isVisible()) startTimerHz (30); else stopTimer(); }
 
     void resized() override

@@ -119,6 +119,7 @@ struct SynthParams
     float fm = 0.0f, ring = 0.0f, pulseWidth = 0.5f, lfoPwm = 0.0f, pitchEnv = 0.0f, pitchTime = 0.1f;
     int   lfoWave = 0;
     float lfoAmp = 0.0f, wheelVib = 0.0f;
+    PianoTone::Colour piano;
 
     // live MIDI controllers (not overwritten by updateParams)
     float modWheel = 0.0f;      // CC1 -> Vibrato
@@ -350,7 +351,7 @@ private:
             pianoOn[o] = params->wave[o] == pianoWave && sounding[o];
             if (pianoOn[o])
             {
-                if (strike[o]) { piano[o].strike (strikeNote[o] = baseNote, velocity, target[2 + o], detune, params->spread[o], sr, random); strike[o] = false; }
+                if (strike[o]) { piano[o].strike (params->piano, strikeNote[o] = baseNote, velocity, target[2 + o], detune, params->spread[o], sr, random); strike[o] = false; }
                 piano[o].render (pianoBuf[o][0], pianoBuf[o][1], n, baseNote - strikeNote[o]);
                 nv[o] = 1;
             }

@@ -20,8 +20,8 @@ namespace
     std::unique_ptr<NeonForgeProcessor> proc;
     std::vector<float> values;                                    // Reglerstaende 0..1 in der Reihenfolge der Parameter
 
-    // Anzeige: Pegel, Gate-Schritt, Arp-Schritt, Schreibstelle, 24 Pad-Zaehler, Beat-Schritt, Sequencer-Schritt, danach das Oszilloskop
-    constexpr int meterHead = 6 + drum::numPads, meterSize = meterHead + NeonForgeProcessor::scopeSize;
+    // Anzeige: Pegel, Gate-Schritt, Arp-Schritt, Schreibstelle, 24 Pad-Zaehler, Beat-Schritt, Sequencer-Schritt, Pattern, Build-up, 24 Zaehler des Beats, danach das Oszilloskop
+    constexpr int meterHead = 8 + 2 * drum::numPads, meterSize = meterHead + NeonForgeProcessor::scopeSize;
     std::array<float, (size_t) meterSize> meters {};
 
     //==============================================================================
@@ -95,6 +95,7 @@ EXPORT void nf_ui_frame()
     juce::juce_wasmPump();
     ui->sendParams();
     if (const int r = proc->takePreviewRequest(); r != 0) EM_ASM ({ Module.nfPreview ($0); }, r);
+    if (const int a = proc->auditionPad.exchange (-1); a >= 0) EM_ASM ({ Module.nfPreview ($0); }, 100 + a);        // HEAR auf der Seite SOUND
     juce::juce_wasmFrame();
 }
 
@@ -103,8 +104,9 @@ EXPORT void nf_ui_meters_arrived()
     proc->outputLevel.store (meters[0]);
     proc->currentGateStep.store ((int) meters[1]);
     proc->currentArpStep.store ((int) meters[2]);
-    for (int i = 0; i < drum::numPads; ++i) proc->drums.hits[(size_t) i].store ((int) meters[(size_t) (4 + i)]);
+    for (int i = 0; i < drum::numPads; ++i) { proc->drums.hits[(size_t) i].store ((int) meters[(size_t) (4 + i)]); proc->showBeatHits (i, (int) meters[(size_t) (8 + drum::numPads + i)]); }
     proc->currentBeatStep.store ((int) meters[(size_t) (4 + drum::numPads)]); proc->currentSeqStep.store ((int) meters[(size_t) (5 + drum::numPads)]);
+    proc->currentPattern.store ((int) meters[(size_t) (6 + drum::numPads)]); proc->performer.progress.store (meters[(size_t) (7 + drum::numPads)]);
     std::copy (meters.begin() + meterHead, meters.end(), proc->scopeData.begin());
     proc->scopeWritePos.store ((int) meters[3]);
 }
@@ -139,7 +141,7 @@ EXPORT void nf_audio_params (int from, int count)                // die neuen We
     for (int i = from; i < from + count && i < ps.size(); ++i) ps[i]->setValueNotifyingHost (values[(size_t) i]);
 }
 EXPORT void nf_audio_midi (int status, int d1, int d2, int offset) { pending.addEvent (juce::MidiMessage (status, d1, d2), offset); }
-EXPORT void nf_audio_preview (int phrase)                        { proc->startPreview (phrase); }
+EXPORT void nf_audio_preview (int phrase)                        { if (phrase >= 100) proc->auditionPad.store (phrase - 100); else proc->startPreview (phrase); }
 EXPORT float* nf_audio_channel (int c)                           { return block.getWritePointer (c); }
 EXPORT void nf_audio_render (int n)
 {
@@ -151,8 +153,9 @@ EXPORT void nf_audio_collect()
 {
     meters[0] = proc->outputLevel.load(); meters[1] = (float) proc->currentGateStep.load(); meters[2] = (float) proc->currentArpStep.load();
     meters[3] = (float) proc->scopeWritePos.load();
-    for (int i = 0; i < drum::numPads; ++i) meters[(size_t) (4 + i)] = (float) proc->drums.hits[(size_t) i].load();
+    for (int i = 0; i < drum::numPads; ++i) { meters[(size_t) (4 + i)] = (float) proc->drums.hits[(size_t) i].load(); meters[(size_t) (8 + drum::numPads + i)] = (float) proc->beatHits (i); }
     meters[(size_t) (4 + drum::numPads)] = (float) proc->currentBeatStep.load(); meters[(size_t) (5 + drum::numPads)] = (float) proc->currentSeqStep.load();
+    meters[(size_t) (6 + drum::numPads)] = (float) proc->currentPattern.load(); meters[(size_t) (7 + drum::numPads)] = proc->performer.progress.load();
     std::copy (proc->scopeData.begin(), proc->scopeData.end(), meters.begin() + meterHead);
 }
 
